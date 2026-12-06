@@ -42,7 +42,17 @@ const BUILTIN_UNITS = {
   "YLA1-01":Object.assign(U("LA","P1","Underlying Principles of Law and the English Legal System","A2",100,0),{law:true,pair:"YLA1-02"}),
   "YLA1-02":Object.assign(U("LA","P2","The Law in Action","A2",100,0),{law:true,pair:"YLA1-01"})
 };
-const SERIES_LABEL = Object.fromEntries(SERIES);
+/* Other exam boards (boards.js): Cambridge International AS & A Level and Pearson Edexcel UK A level.
+   Their subjects, papers and boundaries are merged into the same structures the IAL ones use. */
+const BOARDS = Object.assign({IAL:{name:"Edexcel International A Level", short:"Edexcel IAL"}}, typeof EXTRA_BOARDS !== "undefined" ? EXTRA_BOARDS : {});
+if (typeof EXTRA_SUBJECTS !== "undefined") LIB_SUBJECTS.push(...EXTRA_SUBJECTS);
+if (typeof EXTRA_UNITS !== "undefined") Object.assign(BUILTIN_UNITS, EXTRA_UNITS);
+if (typeof EXTRA_B !== "undefined") for (const [sid,row] of Object.entries(EXTRA_B)) B[sid] = Object.assign(B[sid] || {}, row);
+const ALL_SERIES = (() => { const m = new Map(SERIES); if (typeof EXTRA_SERIES !== "undefined") for (const [id,l] of EXTRA_SERIES) if (!m.has(id)) m.set(id,l); return [...m].sort((a,b)=>a[0].localeCompare(b[0])); })();
+const BOARD_HINT = {IAL:"Pearson Edexcel IAL · units like WMA11, WPH11", CIE:"Cambridge AS & A Level · papers like 9709/12, 9702/42", UK:"Pearson Edexcel A Level (UK) · papers like 9MA0/01, 9PH0/03"};
+function boardOfSubject(id){ const l = LIB_SUBJECTS.find(s=>s.id===id); return (l && l.board) || "IAL"; }
+function boardOfUnit(code){ const u = BUILTIN_UNITS[code]; return (u && u.board) || "IAL"; }
+const SERIES_LABEL = Object.fromEntries(ALL_SERIES);
 const VARIANT_LABEL = {"":"Main paper","A":"Variant paper (e.g. 1A)","R":"Reissued paper (R)"};
 const GRADES_AS = ["A","B","C","D","E"], GRADES_A2 = ["A*","A","B","C","D","E"];
 const UMS_AS = [.8,.7,.6,.5,.4], UMS_A2 = [.9,.8,.7,.6,.5,.4];
@@ -88,8 +98,12 @@ function chosenList(){
   return base;
 }
 function subjects(){
-  return chosenList().map(c => { const l = libSubject(c.id); if (!l) return null;
+  const list = chosenList().map(c => { const l = libSubject(c.id); if (!l) return null;
     return {id:c.id, name:l.name, custom:!LIB_SUBJECTS.some(x=>x.id===c.id), units:c.units.filter(code=>unitDef(code))}; }).filter(Boolean);
+  // Two boards can share a subject name (e.g. IAL and Cambridge Physics): add the board so they can be told apart.
+  const count = {}; for (const s of list) count[s.name] = (count[s.name]||0) + 1;
+  for (const s of list) if (!s.custom && count[s.name] > 1) s.name += " · " + BOARDS[boardOfSubject(s.id)].short;
+  return list;
 }
 function visibleSubjects(){ return subjects(); }
 function unitDef(code){
@@ -99,7 +113,8 @@ function unitDef(code){
   return null;
 }
 function subjectOf(id){ const l = libSubject(id); return subjects().find(s => s.id === id) || (l ? {id, name:l.name, units:allUnitsOf(id)} : null); }
-function subjColor(id){ return ["PH","MA","FM","CH","BI","EC","BS","AC","IT","PS","LA"].includes(id) ? `var(--sub-${id})` : "var(--sub-X)"; }
+function subjColor(id){ const m = /^(?:CIE|UK)_([A-Z]{2})/.exec(String(id)); const b = m ? m[1] : id;
+  return ["PH","MA","FM","CH","BI","EC","BS","AC","IT","PS","LA"].includes(b) ? `var(--sub-${b})` : "var(--sub-X)"; }
 function setChosen(list){ S.profile.subjects = list; saveProfile(); }
 function officialBounds(series, code, variant){
   const row = B[series]; if (!row) return null;
@@ -107,11 +122,17 @@ function officialBounds(series, code, variant){
 }
 function variantsFor(series, code){
   const out = []; const row = B[series]; if (!row) return out;
-  for (const v of ["","A","R"]) if (row[v ? code+"/"+v : code]) out.push(v);
+  if (row[code]) out.push("");
+  for (const k of Object.keys(row)) if (k.startsWith(code + "/")) out.push(k.slice(code.length + 1));
   return out;
 }
-function seriesFor(code){ return SERIES.filter(([id]) => B[id] && B[id][code]).map(([id]) => id).reverse(); }
-function gradeLetters(u){ return u.level === "A2" ? GRADES_A2 : GRADES_AS; }
+function seriesFor(code){ return ALL_SERIES.filter(([id]) => variantsFor(id, code).length).map(([id]) => id).reverse(); }
+function gradeLetters(u){ return u.grades ? (u.grades === "A*E" ? GRADES_A2 : GRADES_AS) : u.level === "A2" ? GRADES_A2 : GRADES_AS; }
+/* Cambridge papers come in time-zone versions: Paper 1 is sat as 11, 12 or 13. Show those numbers. */
+function variantTag(code, v){ if (!v) return ""; const u = BUILTIN_UNITS[code]; return u && u.board === "CIE" ? u.paper + v : v; }
+function variantName(code, v){ const u = BUILTIN_UNITS[code]; return u && u.board === "CIE" ? `Paper ${u.paper}${v}` : VARIANT_LABEL[v]; }
+/* IAL variant papers (1A, R) are only counted when the user asks; Cambridge versions are separate papers, so always count. */
+function countsVariant(code, v){ return !v || S.profile.countVariants || boardOfUnit(code) === "CIE"; }
 function gradeFor(raw, bounds, u){
   if (!bounds) return null;
   const L = gradeLetters(u);
@@ -217,7 +238,7 @@ function paperKey(unit, series, variant){ return unit+"|"+series+"|"+(variant||"
 function availablePapers(subj){
   const out = [];
   for (const code of subj.units) for (const s of seriesFor(code)) for (const v of variantsFor(s, code)) {
-    if (v && !S.profile.countVariants) continue;
+    if (!countsVariant(code, v)) continue;
     out.push(paperKey(code,s,v));
   }
   return out;
@@ -301,6 +322,7 @@ function vAuth(){
     <h2>The free IAL past paper tracker.</h2>
     <p>Log your Edexcel IAL past-paper marks and get your grade and UMS straight away, worked out from Pearson's official grade boundaries for that exact paper and series.</p>
     <ul><li>Maths, Further Maths, Physics, Chemistry, Biology, Economics, Business, Accounting, IT, Psychology and Law, Jan 2019 onwards</li>
+      <li>Now also Cambridge International and Edexcel UK A Levels: Maths, Further Maths, Physics, Chemistry, Biology and Economics, 2022 onwards</li>
       <li>A grid of every past paper (WMA11, WPH11, WEC11…), so you can see what's left to do</li>
       <li>UMS converter, trends, daily streaks and exam countdowns</li>
       <li>Syncs across your phone, tablet and laptop</li></ul></div>`;
@@ -484,8 +506,10 @@ function suggestFor(subj, all){
   const order = upcoming.concat(units.filter(x=>!upcoming.includes(x)));
   const done = new Set(all.map(a=>paperKey(a.unit,a.series,a.variant)));
   for (const {c,e} of order){
-    const s = seriesFor(c).find(s => !done.has(paperKey(c,s,"")));
-    if (s) return {unit:c, series:s, e};
+    for (const s of seriesFor(c)){
+      const v = variantsFor(s, c).find(v => countsVariant(c, v) && !done.has(paperKey(c,s,v)));
+      if (v !== undefined) return {unit:c, series:s, variant:v, e};
+    }
   }
   return null;
 }
@@ -498,8 +522,8 @@ function vDaily(subs, all){
       return {subj, done:true, html:`<span class="td-sub">Done · ${esc(a.u.short)} ${esc(a.seriesLabel)} · <span class="mono">${a.raw}/${a.u.max}</span>${a.grade?` (${a.grade})`:""}</span>`, key:null};
     }
     const sg = suggestFor(subj, all);
-    const lbl = sg ? `Next: ${esc(unitDef(sg.unit).short)} · ${esc(SERIES_LABEL[sg.series]||sg.series)}${sg.e&&sg.e.days>=0?` — exam in ${sg.e.days} day${sg.e.days===1?"":"s"}`:""}` : "Every past paper done — redo your weakest";
-    return {subj, done:false, html:`<span class="td-sub">${lbl}</span>`, key: sg ? paperKey(sg.unit, sg.series, "") : null};
+    const lbl = sg ? `Next: ${esc(unitDef(sg.unit).short)}${sg.variant&&boardOfUnit(sg.unit)==="CIE"?" ("+variantTag(sg.unit,sg.variant)+")":""} · ${esc(SERIES_LABEL[sg.series]||sg.series)}${sg.e&&sg.e.days>=0?` — exam in ${sg.e.days} day${sg.e.days===1?"":"s"}`:""}` : "Every past paper done — redo your weakest";
+    return {subj, done:false, html:`<span class="td-sub">${lbl}</span>`, key: sg ? paperKey(sg.unit, sg.series, sg.variant) : null};
   });
   const nDone = rows.filter(r=>r.done).length, nAll = rows.length || 1;
   const C = 2*Math.PI*42, off = C*(1-nDone/nAll);
@@ -561,7 +585,7 @@ function vOverview(){
       <div class="pred">
         <div class="pred-grade ${gClass(last.grade)}">${last.grade||"–"}</div>
         <div class="pred-line">Latest: <strong class="mono">${last.raw}/${last.u.max} · ${fmtPct(last.pct)}</strong></div>
-        <div class="pred-line">${esc(last.seriesLabel)}${last.variant?` (${last.variant})`:""} · logged ${relTime(last.created)}<br><span class="muted">${gapTxt}</span></div>
+        <div class="pred-line">${esc(last.seriesLabel)}${last.variant?` (${variantTag(last.unit,last.variant)})`:""} · logged ${relTime(last.created)}<br><span class="muted">${gapTxt}</span></div>
       </div>
       <div class="stats stats4">
         <div class="stat"><span class="eyebrow">Tries</span><b>${att.length}</b></div>
@@ -605,18 +629,19 @@ function vGrid(){
   const seg = `<div class="seg" role="group" aria-label="Subject">${subs.map(s=>`<button data-grid-subj="${s.id}" aria-pressed="${s.id===subj.id}">${esc(s.name)}</button>`).join("")}</div>`;
   if (!subj.units.length){
     return `<section class="panel"><div class="panel-h"><h2>Papers done</h2>${seg}</div>
-      <div class="empty">${esc(subj.name)} has no papers with official Pearson boundaries, so there's no past-paper list to tick off. Its papers still show in the Overview, History and Trends.</div></section>`;
+      <div class="empty">${esc(subj.name)} has no papers with official boundaries, so there's no past-paper list to tick off. Its papers still show in the Overview, History and Trends.</div></section>`;
   }
   const perUnit = subj.units.map(code => { const ks = avail.filter(k=>k.startsWith(code+"|")); return [code, ks.filter(k=>best[k]).length, ks.length]; });
   const head = `<tr><th class="ser" style="text-align:left">Series</th>${subj.units.map(c=>{const u=unitDef(c);return `<th>${esc(u.short)}<span class="code">${c}</span></th>`}).join("")}</tr>`;
-  const rows = SERIES.slice().reverse().map(([sid,label]) => {
+  const gridSeries = ALL_SERIES.filter(([sid]) => subj.units.some(code => variantsFor(sid, code).length));
+  const rows = gridSeries.slice().reverse().map(([sid,label]) => {
     const cells = subj.units.map(code => {
-      const vs = variantsFor(sid, code).filter(v => !v || S.profile.countVariants);
+      const vs = variantsFor(sid, code).filter(v => countsVariant(code, v));
       if (!vs.length) return `<td><div class="cellbox"><span class="pc na" aria-hidden="true">·</span></div></td>`;
       return `<td><div class="cellbox">${vs.map(v => {
         const k = paperKey(code,sid,v); const a = best[k];
-        const vt = v ? `<span class="vt">${v}</span>` : "";
-        const lbl = `${unitDef(code).short} ${label}${v?" ("+v+")":""}`;
+        const vt = v ? `<span class="vt">${variantTag(code,v)}</span>` : "";
+        const lbl = `${unitDef(code).short} ${label}${v?" ("+variantTag(code,v)+")":""}`;
         return a ? `<button class="pc done ${gClass(a.grade)}" data-open-paper="${k}" title="${esc(lbl)} · best ${fmtPct(a.pct)}" aria-label="${esc(lbl)}, done, grade ${a.grade||"–"}">${a.grade||"✓"}${vt}</button>`
                  : `<button class="pc" data-log-paper="${k}" title="Log ${esc(lbl)}" aria-label="Log ${esc(lbl)}">+${vt}</button>`;
       }).join("")}</div></td>`;
@@ -628,14 +653,14 @@ function vGrid(){
     <div class="panel-h"><h2>Papers done</h2>${seg}</div>
     <div class="panel-b" style="display:flex;flex-direction:column;gap:14px">
       <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-end">
-        <div class="progress"><span class="eyebrow">${esc(subj.name)} · every paper since Jan 2019</span>
+        <div class="progress"><span class="eyebrow">${esc(subj.name)} · every paper since ${esc(gridSeries.length ? gridSeries[0][1] : "")}</span>
           <div style="font:600 26px var(--f-mono)">${doneN}<span class="muted" style="font-size:16px"> / ${avail.length} papers</span></div>
           <div class="bar"><i style="width:${avail.length? (doneN/avail.length*100).toFixed(1):0}%"></i></div></div>
         <div class="legend">${unitBars}</div>
       </div>
       <div class="legend"><span>${gradeChip("A*")}${gradeChip("A")}${gradeChip("B")}${gradeChip("C")} best grade on that paper</span>
         <span><span class="pc" style="pointer-events:none">+</span> not done yet — tap to log</span>
-        ${S.profile.countVariants?`<span><span class="pc" style="pointer-events:none">+<span class="vt">A</span></span> variant paper (1A, 2A…)</span>`:""}
+        ${boardOfSubject(subj.id)==="CIE" ? `<span><span class="pc" style="pointer-events:none">+<span class="vt">12</span></span> time-zone version (11, 12, 13…)</span>` : boardOfSubject(subj.id)==="IAL" && S.profile.countVariants?`<span><span class="pc" style="pointer-events:none">+<span class="vt">A</span></span> variant paper (1A, 2A…)</span>`:""}
         <span><span class="pc na">·</span> not sat that series</span></div>
     </div>
     <div class="grid-wrap"><table class="pg"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
@@ -742,7 +767,7 @@ function vHistory(){
   const body = rows.length ? rows.map(a => `<tr>
     <td class="mono" style="white-space:nowrap">${fmtDate(a.date)}</td>
     <td><b>${esc(a.u.short)}</b> <span class="muted">${esc(a.u.name)}</span></td>
-    <td style="white-space:nowrap">${esc(a.seriesLabel)}${a.variant?` <span class="muted mono">(${a.variant})</span>`:""}</td>
+    <td style="white-space:nowrap">${esc(a.seriesLabel)}${a.variant?` <span class="muted mono">(${variantTag(a.unit,a.variant)})</span>`:""}</td>
     <td class="n">${a.raw}/${a.u.max}</td><td class="n">${fmtPct(a.pct)}</td><td class="n">${a.ums??"—"}</td>
     <td>${gradeChip(a.grade)}</td><td class="note">${esc(a.notes||"")}</td>
     <td style="white-space:nowrap"><button class="btn sm ghost" data-edit="${a.id}">Edit</button></td></tr>`).join("")
@@ -755,9 +780,19 @@ function vHistory(){
 function vPicker(onboarding){
   const chosen = chosenList();
   const ids = chosen.map(c=>c.id);
-  const all = LIB_SUBJECTS.concat(S.profile.customSubjects||[]);
-  const tiles = all.map(s => { const on = ids.includes(s.id);
-    return `<button class="tile" data-pick-subj="${s.id}" aria-pressed="${on}"><i style="background:${subjColor(s.id)}"></i><span>${esc(s.name)}</span><b>${on?"✓":"+"}</b></button>`; }).join("");
+  const tile = s => { const on = ids.includes(s.id);
+    return `<button class="tile" data-pick-subj="${s.id}" aria-pressed="${on}"><i style="background:${subjColor(s.id)}"></i><span>${esc(s.name)}</span><b>${on?"✓":"+"}</b></button>`; };
+  // Step 1: choose the exam board. Step 2: choose subjects from that board.
+  const boardIds = Object.keys(BOARDS);
+  const libChosen = chosen.filter(c => LIB_SUBJECTS.some(x => x.id === c.id));
+  const pickedIn = b => libChosen.filter(c => boardOfSubject(c.id) === b).length;
+  const board = S.pickBoard && BOARDS[S.pickBoard] ? S.pickBoard : (libChosen.length ? boardOfSubject(libChosen[0].id) : null);
+  const boardCards = `<div class="board-cards">${boardIds.map(b => `<button class="board-card" data-pick-board="${b}">
+      <b>${esc(BOARDS[b].name)}</b><span>${esc(BOARD_HINT[b] || "")}</span></button>`).join("")}</div>`;
+  const boardSeg = `<div class="board-switch"><span class="eyebrow">Exam board</span><div class="seg" role="group" aria-label="Exam board">${boardIds.map(b =>
+      `<button data-pick-board="${b}" aria-pressed="${b===board}">${esc(BOARDS[b].short)}${pickedIn(b) && b!==board ? ` <span class="seg-n">${pickedIn(b)}</span>` : ""}</button>`).join("")}</div></div>`;
+  const tiles = board ? `${boardSeg}<div class="board-group"><span class="eyebrow">${esc(BOARDS[board].name)} subjects</span><div class="tiles">${LIB_SUBJECTS.filter(s => (s.board||"IAL") === board).map(tile).join("")}</div></div>
+    <div class="board-group"><span class="eyebrow">Your own</span><div class="tiles">${(S.profile.customSubjects||[]).map(tile).join("")}<button class="tile add" id="addSubject"><span>+ Your own subject</span></button></div></div>` : boardCards;
   const panels = chosen.map(c => {
     const l = libSubject(c.id); if (!l) return "";
     const codes = allUnitsOf(c.id);
@@ -765,12 +800,12 @@ function vPicker(onboarding){
       const on = c.units.includes(code); const n = S.attempts.filter(a=>a.unit===code).length;
       return `<label class="urow"><input type="checkbox" id="u-${c.id}-${code}" data-unit-toggle="${c.id}|${code}" ${on?"checked":""}>
         <span class="mono code">${esc(u.short)}</span><span class="nm">${esc(u.name)}</span>
-        <span class="lvl">${u.level}${u.custom?" · yours":""}</span>${n?`<span class="muted" style="font-size:12px">${n} logged</span>`:"<span></span>"}
+        <span class="lvl">${u.level === "A2" && u.board ? "A Level" : u.level}${u.custom?" · yours":""}</span>${n?`<span class="muted" style="font-size:12px">${n} logged</span>`:"<span></span>"}
         ${on ? `<input type="date" class="udate" id="d-${c.id}-${code}" data-exam-date="${esc(code)}" value="${esc((S.profile.examDates||{})[code]||"")}" aria-label="Exam date for ${esc(u.short)}" title="Exam date">` : "<span></span>"}
         ${u.custom && !n ? `<button class="btn sm ghost danger" data-del-unit="${esc(code)}" aria-label="Delete ${esc(u.short)}">Delete</button>` : ""}</label>`; }).join("");
     const isCustom = !LIB_SUBJECTS.some(x=>x.id===c.id);
     return `<section class="panel"><div class="panel-h"><span class="subj-dot" style="background:${subjColor(c.id)}"></span><h2>${esc(l.name)}</h2>
-      <span class="muted" style="font-size:13px">${c.units.length} paper${c.units.length===1?"":"s"} picked</span></div>
+      <span class="muted" style="font-size:13px">${esc(BOARDS[boardOfSubject(c.id)] ? BOARDS[boardOfSubject(c.id)].short : "")}${boardOfSubject(c.id)?" · ":""}${c.units.length} paper${c.units.length===1?"":"s"} picked</span></div>
       <div class="panel-b" style="display:flex;flex-direction:column;gap:10px">
         <p class="caption" style="margin:0">Tick the papers you're sitting and add the exam date for a countdown. Ticked papers you haven't logged show as "Not started" on the Overview.</p>
         <div class="ulist">${rows || `<span class="muted">No papers yet. Add your first one below.</span>`}</div>
@@ -778,10 +813,10 @@ function vPicker(onboarding){
         ${isCustom ? `<button class="btn sm ghost danger" data-del-csubj="${c.id}">Delete subject</button>` : ""}</div>
       </div></section>`;
   }).join("");
-  const head = `<section class="panel"><div class="panel-h"><h2>${onboarding ? "Which subjects are you taking?" : "Your subjects"}</h2></div>
+  const head = `<section class="panel"><div class="panel-h"><h2>${!board ? "Which exam board are you taking?" : onboarding ? "Which subjects are you taking?" : "Your subjects"}</h2></div>
     <div class="panel-b" style="display:flex;flex-direction:column;gap:12px">
-      <p class="caption" style="margin:0">${onboarding ? "Pick your subjects, then tick the papers you're sitting in each. Your Overview fills in from there." : "Tap a subject to add or remove it. Removing one hides it but keeps any marks you've logged."}</p>
-      <div class="tiles">${tiles}<button class="tile add" id="addSubject"><span>+ Your own subject</span></button></div>
+      <p class="caption" style="margin:0">${!board ? "Pick your board first. You can add subjects from another board later." : onboarding ? "Pick your subjects, then tick the papers you're sitting in each. Your Overview fills in from there." : "Tap a subject to add or remove it. Removing one hides it but keeps any marks you've logged. Switch board to add a subject from another board."}</p>
+      ${tiles}
       ${onboarding && chosen.length ? `<button class="btn primary" data-goto="overview" style="align-self:flex-start">Done — show my papers</button>` : ""}
     </div></section>`;
   return `<div style="display:flex;flex-direction:column;gap:16px">${head}${panels}</div>`;
@@ -789,7 +824,7 @@ function vPicker(onboarding){
 function vUnits(){
   return vPicker(false) + `<div class="settings">
     <section class="panel"><div class="panel-h"><h2>Papers done grid</h2></div><div class="panel-b">
-      <label class="toggle"><input type="checkbox" id="countVariants" ${S.profile.countVariants?"checked":""}><span>Count variant papers (1A, 2A, R) as separate papers</span></label></div></section>
+      <label class="toggle"><input type="checkbox" id="countVariants" ${S.profile.countVariants?"checked":""}><span>Count IAL variant papers (1A, 2A, R) as separate papers</span></label></div></section>
     <section class="panel"><div class="panel-h"><h2>Backup</h2></div><div class="panel-b" style="display:flex;flex-direction:column;gap:10px">
       <p class="caption" style="margin:0">Copy everything as text to keep a backup, or paste a backup to restore it. Restoring adds papers; it doesn't delete any.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="copyBackup">Copy backup</button><button class="btn" id="restoreBackup">Restore from backup</button></div>
@@ -797,7 +832,8 @@ function vUnits(){
     </div></section>
     <section class="panel"><div class="panel-h"><h2>Where the boundaries come from</h2></div><div class="panel-b">
       <p class="caption">Raw-mark boundaries for every Accounting, Biology, Business, Chemistry, Economics, Further Mathematics, Information Technology, Mathematics, Physics and Psychology paper are copied from Pearson's official IAL grade boundary PDFs. Law is graded on Paper 1 + Paper 2 together, so a single Law paper's grade is an estimate (half of each combined boundary); log both papers from the same series to see the real grade. "Jun 2020" papers were sat in October/November 2020, so they use Pearson's November 2020 boundaries. May/June 2021 grades were teacher-assessed, so that series has no boundaries. To log one of those papers, pick "Other series" and type the boundaries yourself.</p>
-      <ul class="src-list">${SERIES.map(([id,l])=>`<li><a href="${SRC_BASE+SRC[id]}" target="_blank" rel="noopener">${l}</a></li>`).join("")}</ul></div></section>
+      <ul class="src-list">${SERIES.map(([id,l])=>`<li><a href="${SRC_BASE+SRC[id]}" target="_blank" rel="noopener">${l}</a></li>`).join("")}</ul>
+      ${typeof EXTRA_SOURCES !== "undefined" ? EXTRA_SOURCES.map(g => `<p class="caption" style="margin-top:14px">${g.text}</p><ul class="src-list">${g.links.map(([l,u])=>`<li><a href="${u}" target="_blank" rel="noopener">${esc(l)}</a></li>`).join("")}</ul>`).join("") : ""}</div></section>
   </div>`;
 }
 
@@ -843,7 +879,7 @@ function drawModal(){
       </div>
       <div class="row">
         <label class="f" for="mSeries">Series<select id="mSeries">${ser.map(s=>`<option value="${s}" ${s===M.series?"selected":""}>${SERIES_LABEL[s]}</option>`).join("")}<option value="custom" ${M.series==="custom"?"selected":""}>Other series / mock…</option></select></label>
-        ${vs.length>1 ? `<label class="f" for="mVar">Version<select id="mVar">${vs.map(v=>`<option value="${v}" ${v===M.variant?"selected":""}>${VARIANT_LABEL[v]}</option>`).join("")}</select></label>` : `<label class="f" for="mDate">Date sat<input id="mDate" type="date" value="${esc(M.date)}"></label>`}
+        ${vs.length>1 ? `<label class="f" for="mVar">Version<select id="mVar">${vs.map(v=>`<option value="${v}" ${v===M.variant?"selected":""}>${esc(variantName(M.unit,v))}</option>`).join("")}</select></label>` : `<label class="f" for="mDate">Date sat<input id="mDate" type="date" value="${esc(M.date)}"></label>`}
       </div>
       ${vs.length>1 ? `<div class="row"><label class="f" for="mDate">Date sat<input id="mDate" type="date" value="${esc(M.date)}"></label><span></span></div>` : ""}
       ${customB}
@@ -900,7 +936,7 @@ function updateResult(){
   const comb = isEst ? lawCombined(u, M.series, raw) : null;
   const gapTxt = isEst ? (comb ? `With ${comb.other} from this series: <b>${comb.total}</b>/200, grade <b>${comb.grade}</b>` : "Estimated: Law is graded on Paper 1 + Paper 2 together. Log both papers from this series for the real grade.") : !gap ? "" : gap.top && gap.over===0 ? "Top grade, exactly on the boundary" : gap.top ? `Top grade, ${gap.over} mark${gap.over===1?"":"s"} to spare` : `<b>${gap.need}</b> mark${gap.need===1?"":"s"} short of ${gap.grade}`;
   box.innerHTML = `<div class="result"><div class="big ${gClass(g)}">${g||"–"}</div>
-    <div class="ln"><b>${fmtPct(raw/max*100)}</b>${ums!=null?` · <b>${ums}</b>/${u.ums} UMS`:""}</div><div class="ln">${gapTxt}</div>${bl}</div>`;
+    <div class="ln"><b>${fmtPct(raw/max*100)}</b>${ums!=null?` · <b>${ums}</b>/${u.ums} UMS`:""}</div><div class="ln">${gapTxt}</div>${bl}${u.notional && M.series!=="custom" ? `<div class="ln muted" style="font-size:12.5px">Pearson's paper boundaries are a guide: your actual A level grade comes from your total across all the papers.</div>` : ""}</div>`;
 }
 async function submitModal(){
   readModal();
@@ -1024,6 +1060,7 @@ main.addEventListener("click", async e => {
   if (d.hist){ S.histFilter = d.hist; return render(); }
   if (d.edit){ const a = S.attempts.find(x=>x.id===d.edit); if (a) return openLog(a, a.id); }
   if (d.goto){ S.stayOnboard = false; S.tab = d.goto; try { localStorage.setItem("ialpt.tab", S.tab); } catch(_){} window.scrollTo(0,0); return render(); }
+  if (d.pickBoard){ S.pickBoard = d.pickBoard; if (S.tab === "overview" && chosenList().length) S.stayOnboard = true; return render(); }
   if (d.pickSubj){
     if (S.tab === "overview") S.stayOnboard = true;
     const list = chosenList(); const on = list.some(c=>c.id===d.pickSubj);
