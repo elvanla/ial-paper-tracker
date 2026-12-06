@@ -1,4 +1,4 @@
-/* Cambridge International AS & A Level and Pearson Edexcel UK A level boundaries for IAL Paper Tracker.
+/* Cambridge International AS & A Level and Pearson Edexcel UK A level boundaries for PaperTrackr.
    Generated from the official PDFs listed in EXTRA_SOURCES; every number was read twice independently and only kept when both readings matched.
    Cambridge papers: key "9709-1/2" = Paper 1, time-zone version 2 (i.e. paper 12); values [A,B,C,D,E].
    UK papers: key "9MA0-01"; values [A*,A,B,C,D,E] (notional). */

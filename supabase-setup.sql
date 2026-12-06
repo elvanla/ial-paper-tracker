@@ -1,4 +1,4 @@
--- IAL Paper Tracker: database setup
+-- PaperTrackr: database setup
 -- Paste this whole file into Supabase > SQL Editor > New query, then press Run.
 -- Safe to run more than once.
 

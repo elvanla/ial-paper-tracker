@@ -1,4 +1,4 @@
-# Launching IAL Paper Tracker
+# Launching PaperTrackr (formerly IAL Paper Tracker)
 
 This takes about 45 minutes. Do it on a laptop, not an iPad: uploading files and editing `config.js` is much easier there.
 
@@ -77,7 +77,7 @@ Google sign-in sends no emails, so it isn't affected by the 2-per-hour limit. It
 1. In Supabase, go to **Authentication → Sign In / Providers → Google**. Copy the **Callback URL** it shows. It looks like `https://YOURREF.supabase.co/auth/v1/callback`.
 2. Go to **console.cloud.google.com** and sign in with a Google account. Create a new project called `ial-paper-tracker`.
 3. Open **Google Auth Platform** (search for it in the top bar) → **Get started**:
-   - App name: `IAL Paper Tracker`
+   - App name: `PaperTrackr`
    - User support email: your email
    - Audience: **External**
    - Contact email: your email → agree → **Create**.

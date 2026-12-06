@@ -318,9 +318,9 @@ function saveProfile(){
 S.authMode = "signin";
 function vAuth(){
   const m = S.authMode;
-  const intro = `<div class="auth-intro"><span class="eyebrow">Edexcel International A Level</span>
-    <h2>The free IAL past paper tracker.</h2>
-    <p>Log your Edexcel IAL past-paper marks and get your grade and UMS straight away, worked out from Pearson's official grade boundaries for that exact paper and series.</p>
+  const intro = `<div class="auth-intro"><span class="eyebrow">Edexcel IAL · Cambridge · Edexcel UK</span>
+    <h2>The free past paper tracker for IAL and A Level.</h2>
+    <p>Log your past-paper marks and get your grade straight away (and your UMS for IAL), worked out from the official grade boundaries for that exact paper and series.</p>
     <ul><li>Maths, Further Maths, Physics, Chemistry, Biology, Economics, Business, Accounting, IT, Psychology and Law, Jan 2019 onwards</li>
       <li>Now also Cambridge International and Edexcel UK A Levels: Maths, Further Maths, Physics, Chemistry, Biology and Economics, 2022 onwards</li>
       <li>A grid of every past paper (WMA11, WPH11, WEC11…), so you can see what's left to do</li>
