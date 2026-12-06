@@ -49,7 +49,11 @@ if (typeof EXTRA_SUBJECTS !== "undefined") LIB_SUBJECTS.push(...EXTRA_SUBJECTS);
 if (typeof EXTRA_UNITS !== "undefined") Object.assign(BUILTIN_UNITS, EXTRA_UNITS);
 if (typeof EXTRA_B !== "undefined") for (const [sid,row] of Object.entries(EXTRA_B)) B[sid] = Object.assign(B[sid] || {}, row);
 const ALL_SERIES = (() => { const m = new Map(SERIES); if (typeof EXTRA_SERIES !== "undefined") for (const [id,l] of EXTRA_SERIES) if (!m.has(id)) m.set(id,l); return [...m].sort((a,b)=>a[0].localeCompare(b[0])); })();
-const BOARD_HINT = {IAL:"Pearson Edexcel IAL · units like WMA11, WPH11", CIE:"Cambridge AS & A Level · papers like 9709/12, 9702/42", UK:"Pearson Edexcel A Level (UK) · papers like 9MA0/01, 9PH0/03"};
+const BOARD_HINT = {IAL:"Pearson Edexcel IAL · units like WMA11, WPH11", CIE:"Cambridge AS & A Level · papers like 9709/12, 9702/42", UK:"Pearson Edexcel A Level (UK) · papers like 9MA0/01, 9PH0/03",
+  CIG:"Cambridge IGCSE · papers like 0580/42, 0625/22", IGE:"Pearson Edexcel International GCSE · papers like 4MA1/1H", EGC:"Pearson Edexcel GCSE (UK) · papers like 1MA1/1H", AQA:"AQA GCSE (UK) · papers like 8300/1H"};
+const GCSE_BOARDS = ["CIG","IGE","EGC","AQA"];
+/* Cambridge boards print time-zone versions of each paper (11, 12, 13…); treat them as separate papers. */
+function isCam(b){ return b === "CIE" || b === "CIG"; }
 function boardOfSubject(id){ const l = LIB_SUBJECTS.find(s=>s.id===id); return (l && l.board) || "IAL"; }
 function boardOfUnit(code){ const u = BUILTIN_UNITS[code]; return (u && u.board) || "IAL"; }
 const SERIES_LABEL = Object.fromEntries(ALL_SERIES);
@@ -113,7 +117,8 @@ function unitDef(code){
   return null;
 }
 function subjectOf(id){ const l = libSubject(id); return subjects().find(s => s.id === id) || (l ? {id, name:l.name, units:allUnitsOf(id)} : null); }
-function subjColor(id){ const m = /^(?:CIE|UK)_([A-Z]{2})/.exec(String(id)); const b = m ? m[1] : id;
+function subjColor(id){ const l = LIB_SUBJECTS.find(s => s.id === id); if (l && l.color) id = l.color;
+  const m = /^(?:CIE|UK)_([A-Z]{2})/.exec(String(id)); const b = m ? m[1] : id;
   return ["PH","MA","FM","CH","BI","EC","BS","AC","IT","PS","LA"].includes(b) ? `var(--sub-${b})` : "var(--sub-X)"; }
 function setChosen(list){ S.profile.subjects = list; saveProfile(); }
 function officialBounds(series, code, variant){
@@ -127,16 +132,19 @@ function variantsFor(series, code){
   return out;
 }
 function seriesFor(code){ return ALL_SERIES.filter(([id]) => variantsFor(id, code).length).map(([id]) => id).reverse(); }
-function gradeLetters(u){ return u.grades ? (u.grades === "A*E" ? GRADES_A2 : GRADES_AS) : u.level === "A2" ? GRADES_A2 : GRADES_AS; }
+function gradeLetters(u){ return Array.isArray(u.grades) ? u.grades : u.grades ? (u.grades === "A*E" ? GRADES_A2 : GRADES_AS) : u.level === "A2" ? GRADES_A2 : GRADES_AS; }
+/* Higher = better, across every scale (A*–G, 9–1, 9-9–1-1 double awards), for sorting and colours. */
+function gradeRank(g){ if (!g || g === "U") return 0; if (/^\d$/.test(g)) return +g; if (/^\d-\d$/.test(g)) return (+g[0] + +g[2]) / 2;
+  const L = {"A*":9.5,"A":8,"B":7,"C":5,"D":4,"E":3,"F":2,"G":1}; return L[g[0] === g[1] ? g[0] : g] ?? 0; }
 /* Cambridge papers come in time-zone versions: Paper 1 is sat as 11, 12 or 13. Show those numbers. */
-function variantTag(code, v){ if (!v) return ""; const u = BUILTIN_UNITS[code]; return u && u.board === "CIE" ? u.paper + v : v; }
-function variantName(code, v){ const u = BUILTIN_UNITS[code]; return u && u.board === "CIE" ? `Paper ${u.paper}${v}` : VARIANT_LABEL[v]; }
+function variantTag(code, v){ if (!v) return ""; const u = BUILTIN_UNITS[code]; return u && isCam(u.board) ? u.paper + v : v; }
+function variantName(code, v){ const u = BUILTIN_UNITS[code]; return u && isCam(u.board) ? `Paper ${u.paper}${v}` : VARIANT_LABEL[v]; }
 /* IAL variant papers (1A, R) are only counted when the user asks; Cambridge versions are separate papers, so always count. */
-function countsVariant(code, v){ return !v || S.profile.countVariants || boardOfUnit(code) === "CIE"; }
+function countsVariant(code, v){ return !v || S.profile.countVariants || isCam(boardOfUnit(code)); }
 function gradeFor(raw, bounds, u){
   if (!bounds) return null;
   const L = gradeLetters(u);
-  for (let i=0;i<L.length;i++) if (raw >= bounds[i]) return L[i];
+  for (let i=0;i<L.length;i++) if (bounds[i] != null && raw >= bounds[i]) return L[i];
   return "U";
 }
 function umsFor(raw, bounds, u){
@@ -168,9 +176,10 @@ function nextGradeGap(raw, bounds, u){
   const L = gradeLetters(u);
   for (let i=L.length-1;i>=0;i--){ /* walk from E upward */ }
   let idx = L.length; // index of current grade (L.length = U)
-  for (let i=0;i<L.length;i++) if (raw >= bounds[i]) { idx = i; break; }
-  if (idx === 0) return {top:true, over: raw - bounds[0]};
-  return {grade:L[idx-1], need: bounds[idx-1] - raw};
+  for (let i=0;i<L.length;i++) if (bounds[i] != null && raw >= bounds[i]) { idx = i; break; }
+  let up = idx - 1; while (up >= 0 && bounds[up] == null) up--;   // next grade this paper actually offers
+  if (up < 0) return {top:true, over: raw - bounds[idx]};
+  return {grade:L[up], need: bounds[up] - raw};
 }
 function boundsOf(a){ return a.bounds || officialBounds(a.series, a.unit, a.variant||""); }
 function enrich(a){
@@ -196,7 +205,16 @@ function lawNote(e){
   return e.combined ? `With ${e.combined.other} from this series: ${e.combined.total}/200, grade ${e.combined.grade}` : "Estimated grade: Law is graded on both papers added together";
 }
 function allEnriched(){ return S.attempts.map(enrich).filter(Boolean).sort((x,y)=> (x.date||"").localeCompare(y.date||"") || (x.created||0)-(y.created||0)); }
-function gClass(g){ if (!g) return "g-none"; return g === "A*" ? "g-As" : "g-"+g; }
+function gClass(g){ if (!g) return "g-none"; if (g === "A*") return "g-As"; if (/^[A-EU]$/.test(g)) return "g-"+g;
+  const r = gradeRank(g); return r >= 8.5 ? "g-As" : r >= 7 ? "g-A" : r >= 6 ? "g-B" : r >= 4 ? "g-C" : r >= 3 ? "g-D" : r > 0 ? "g-E" : "g-U"; }
+/* Which boundary the "marks above or below" chart measures from: A (or 7, its 9–1 equivalent), else the top grade the paper offers. */
+function refIdx(u, b){ const L = gradeLetters(u); let i = ["A","7","7-7","AA"].map(t => L.indexOf(t)).find(x => x >= 0) ?? 0;
+  if (b && b[i] == null){ i = b.findIndex(v => v != null); if (i < 0) i = 0; } return i; }
+function scaleOf(subj){ const u = subj && subj.units && subj.units.map(unitDef).find(Boolean); return u ? gradeLetters(u) : GRADES_A2; }
+function legendGrades(subj){ const L = scaleOf(subj);
+  const pick = {"A*":["A*","A","B","C"], "A":["A","B","C","D"], "9":["9","7","5","4"], "9-9":["9-9","7-7","5-5","4-4"], "AA":["AA","BB","CC","DD"]}[L[0]];
+  return pick || L.slice(0,4); }
+function refName(subj){ const L = scaleOf(subj); return L.includes("A") ? "A" : L.includes("7") ? "7" : L.includes("7-7") ? "7-7" : L.includes("AA") ? "AA" : L[0]; }
 function gradeChip(g){ return `<span class="g ${gClass(g)}">${g||"–"}</span>`; }
 function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtPct(p){ return (Math.round(p*10)/10).toFixed(1) + "%"; }
@@ -318,11 +336,12 @@ function saveProfile(){
 S.authMode = "signin";
 function vAuth(){
   const m = S.authMode;
-  const intro = `<div class="auth-intro"><span class="eyebrow">Edexcel IAL · Cambridge · Edexcel UK</span>
-    <h2>The free past paper tracker for IAL and A Level.</h2>
+  const intro = `<div class="auth-intro"><span class="eyebrow">IAL · A Level · IGCSE · GCSE</span>
+    <h2>The free past paper tracker for IAL, A Level, IGCSE and GCSE.</h2>
     <p>Log your past-paper marks and get your grade straight away (and your UMS for IAL), worked out from the official grade boundaries for that exact paper and series.</p>
     <ul><li>Maths, Further Maths, Physics, Chemistry, Biology, Economics, Business, Accounting, IT, Psychology and Law, Jan 2019 onwards</li>
       <li>Now also Cambridge International and Edexcel UK A Levels: Maths, Further Maths, Physics, Chemistry, Biology and Economics, 2022 onwards</li>
+      <li>And GCSE and IGCSE: Cambridge IGCSE, Edexcel International GCSE, Edexcel GCSE and AQA GCSE, from Maths and the sciences to English, Computer Science, Business, Geography and History, 2022 onwards</li>
       <li>A grid of every past paper (WMA11, WPH11, WEC11…), so you can see what's left to do</li>
       <li>UMS converter, trends, daily streaks and exam countdowns</li>
       <li>Syncs across your phone, tablet and laptop</li></ul></div>`;
@@ -522,7 +541,7 @@ function vDaily(subs, all){
       return {subj, done:true, html:`<span class="td-sub">Done · ${esc(a.u.short)} ${esc(a.seriesLabel)} · <span class="mono">${a.raw}/${a.u.max}</span>${a.grade?` (${a.grade})`:""}</span>`, key:null};
     }
     const sg = suggestFor(subj, all);
-    const lbl = sg ? `Next: ${esc(unitDef(sg.unit).short)}${sg.variant&&boardOfUnit(sg.unit)==="CIE"?" ("+variantTag(sg.unit,sg.variant)+")":""} · ${esc(SERIES_LABEL[sg.series]||sg.series)}${sg.e&&sg.e.days>=0?` — exam in ${sg.e.days} day${sg.e.days===1?"":"s"}`:""}` : "Every past paper done — redo your weakest";
+    const lbl = sg ? `Next: ${esc(unitDef(sg.unit).short)}${sg.variant&&isCam(boardOfUnit(sg.unit))?" ("+variantTag(sg.unit,sg.variant)+")":""} · ${esc(SERIES_LABEL[sg.series]||sg.series)}${sg.e&&sg.e.days>=0?` — exam in ${sg.e.days} day${sg.e.days===1?"":"s"}`:""}` : "Every past paper done — redo your weakest";
     return {subj, done:false, html:`<span class="td-sub">${lbl}</span>`, key: sg ? paperKey(sg.unit, sg.series, sg.variant) : null};
   });
   const nDone = rows.filter(r=>r.done).length, nAll = rows.length || 1;
@@ -658,9 +677,9 @@ function vGrid(){
           <div class="bar"><i style="width:${avail.length? (doneN/avail.length*100).toFixed(1):0}%"></i></div></div>
         <div class="legend">${unitBars}</div>
       </div>
-      <div class="legend"><span>${gradeChip("A*")}${gradeChip("A")}${gradeChip("B")}${gradeChip("C")} best grade on that paper</span>
+      <div class="legend"><span>${legendGrades(subj).map(gradeChip).join("")} best grade on that paper</span>
         <span><span class="pc" style="pointer-events:none">+</span> not done yet — tap to log</span>
-        ${boardOfSubject(subj.id)==="CIE" ? `<span><span class="pc" style="pointer-events:none">+<span class="vt">12</span></span> time-zone version (11, 12, 13…)</span>` : boardOfSubject(subj.id)==="IAL" && S.profile.countVariants?`<span><span class="pc" style="pointer-events:none">+<span class="vt">A</span></span> variant paper (1A, 2A…)</span>`:""}
+        ${isCam(boardOfSubject(subj.id)) ? `<span><span class="pc" style="pointer-events:none">+<span class="vt">12</span></span> time-zone version (11, 12, 13…)</span>` : boardOfSubject(subj.id)==="IAL" && S.profile.countVariants?`<span><span class="pc" style="pointer-events:none">+<span class="vt">A</span></span> variant paper (1A, 2A…)</span>`:""}
         <span><span class="pc na">·</span> not sat that series</span></div>
     </div>
     <div class="grid-wrap"><table class="pg"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
@@ -689,8 +708,8 @@ function vTrends(){
       <div><h3 style="font-size:16px;margin-bottom:4px">Percentage per paper</h3>
         <p class="caption">Dots are single papers, coloured by unit. The line is your rolling average of the last 5 — ${att.length>=6 ? `now <b class="mono">${fmtPct(lastR)}</b>, ${lastR>=first?"up":"down"} from <b class="mono">${fmtPct(first)}</b>` : `now <b class="mono">${fmtPct(lastR)}</b>`}.</p>
         <div class="chart" id="chartPct"></div></div>
-      <div><h3 style="font-size:16px;margin-bottom:4px">Marks above or below the A boundary</h3>
-        <p class="caption">Adjusts for paper difficulty: +5 means 5 raw marks clear of an A on that paper's official boundaries.</p>
+      <div><h3 style="font-size:16px;margin-bottom:4px">Marks above or below the ${refName(subj)} boundary</h3>
+        <p class="caption">Adjusts for paper difficulty: +5 means 5 raw marks clear of ${refName(subj) === "A" ? "an A" : "a " + refName(subj)} on that paper's official boundaries.</p>
         <div class="chart" id="chartGap"></div></div>
     </div>`;
     afterRender.trends = () => { drawPct(att, ro, subj); drawGap(withB, subj); };
@@ -725,7 +744,7 @@ function drawGap(att, subj){
   const el = document.getElementById("chartGap"); if (!el) return;
   if (!att.length){ el.innerHTML = `<div class="empty">No official boundaries for these papers yet.</div>`; return; }
   const W=560,H=280,m={l:40,r:12,t:10,b:30}; const n=att.length;
-  const gaps = att.map(a => a.raw - a.b[a.u.level==="A2"?1:0]);
+  const gaps = att.map(a => a.raw - a.b[refIdx(a.u, a.b)]);
   const ext = Math.max(10, ...gaps.map(Math.abs)); const lim = Math.ceil(ext/5)*5;
   const bw = Math.max(3, Math.min(22, (W-m.l-m.r)/n - 3));
   const X=i=> m.l + (i+0.5)*(W-m.l-m.r)/n, Y=v=> m.t + (lim - v)/(2*lim)*(H-m.t-m.b);
@@ -735,9 +754,9 @@ function drawGap(att, subj){
   gaps.forEach((v,i)=>{ const y0=Y(0), y1=Y(v); const top=Math.min(y0,y1), h=Math.max(1.5,Math.abs(y1-y0));
     g += `<rect x="${(X(i)-bw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4,bw/2)}" fill="${v>=0?"var(--s1)":"var(--bad)"}"/>`; });
   for (const i of pickTicks(n,5)) g += `<text x="${X(i)}" y="${H-8}" text-anchor="middle">${shortDate(att[i].date)}</text>`;
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Raw marks relative to the A boundary">${g}</svg><div class="tip" hidden></div>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Raw marks relative to the ${refName(subj)} boundary">${g}</svg><div class="tip" hidden></div>`;
   attachHover(el, W, X, n, i => { const a = att[i], v = gaps[i];
-    return {y: Y(Math.max(0,v)), html:`<b>${esc(a.u.short)} · ${esc(a.seriesLabel)}</b><br>${a.raw}/${a.u.max}, A at ${a.b[a.u.level==="A2"?1:0]}<br><b>${v>=0?"+":""}${v}</b> marks ${v>=0?"above":"below"} A`}; });
+    return {y: Y(Math.max(0,v)), html:`<b>${esc(a.u.short)} · ${esc(a.seriesLabel)}</b><br>${a.raw}/${a.u.max}, ${gradeLetters(a.u)[refIdx(a.u, a.b)]} at ${a.b[refIdx(a.u, a.b)]}<br><b>${v>=0?"+":""}${v}</b> marks ${v>=0?"above":"below"} A`}; });
 }
 function pickTicks(n, k){ if (n<=k) return [...Array(n).keys()]; const out=[]; for (let j=0;j<k;j++) out.push(Math.round(j*(n-1)/(k-1))); return [...new Set(out)]; }
 function shortDate(d){ if (!d) return ""; const [y,m,dd]=d.split("-").map(Number); return new Date(y,m-1,dd).toLocaleDateString(undefined,{day:"numeric",month:"short"}); }
@@ -760,7 +779,7 @@ function vHistory(){
   let rows = allEnriched();
   if (S.histFilter !== "all"){ const s = subjectOf(S.histFilter); if (s) rows = rows.filter(a=>s.units.includes(a.unit)); }
   const {k, dir} = S.histSort;
-  const val = a => k==="date" ? (a.date||"")+String(a.created||0).padStart(15,"0") : k==="paper" ? a.unit+a.series : k==="pct" ? a.pct : k==="ums" ? (a.ums??-1) : k==="grade" ? ["A*","A","B","C","D","E","U"].indexOf(a.grade) * -1 : 0;
+  const val = a => k==="date" ? (a.date||"")+String(a.created||0).padStart(15,"0") : k==="paper" ? a.unit+a.series : k==="pct" ? a.pct : k==="ums" ? (a.ums??-1) : k==="grade" ? gradeRank(a.grade) : 0;
   rows.sort((x,y)=>{ const a=val(x), b=val(y); return (a<b?-1:a>b?1:0)*dir; });
   const seg = `<div class="seg" role="group" aria-label="Filter">${[["all","All"]].concat(subs.map(s=>[s.id,s.name])).map(([id,n])=>`<button data-hist="${id}" aria-pressed="${S.histFilter===id}">${esc(n)}</button>`).join("")}</div>`;
   const th = (key, label, cls="") => `<th class="${cls}" data-sort="${key}" aria-sort="${k===key?(dir>0?"ascending":"descending"):"none"}">${label}${k===key?(dir>0?" ↑":" ↓"):""}</th>`;
@@ -787,8 +806,10 @@ function vPicker(onboarding){
   const libChosen = chosen.filter(c => LIB_SUBJECTS.some(x => x.id === c.id));
   const pickedIn = b => libChosen.filter(c => boardOfSubject(c.id) === b).length;
   const board = S.pickBoard && BOARDS[S.pickBoard] ? S.pickBoard : (libChosen.length ? boardOfSubject(libChosen[0].id) : null);
-  const boardCards = `<div class="board-cards">${boardIds.map(b => `<button class="board-card" data-pick-board="${b}">
-      <b>${esc(BOARDS[b].name)}</b><span>${esc(BOARD_HINT[b] || "")}</span></button>`).join("")}</div>`;
+  const card = b => `<button class="board-card" data-pick-board="${b}"><b>${esc(BOARDS[b].name)}</b><span>${esc(BOARD_HINT[b] || "")}</span></button>`;
+  const aBoards = boardIds.filter(b => !GCSE_BOARDS.includes(b)), gBoards = boardIds.filter(b => GCSE_BOARDS.includes(b));
+  const boardCards = `<span class="eyebrow">A Level</span><div class="board-cards">${aBoards.map(card).join("")}</div>`
+    + (gBoards.length ? `<span class="eyebrow" style="display:block;margin-top:18px">GCSE &amp; IGCSE</span><div class="board-cards">${gBoards.map(card).join("")}</div>` : "");
   const boardSeg = `<div class="board-switch"><span class="eyebrow">Exam board</span><div class="seg" role="group" aria-label="Exam board">${boardIds.map(b =>
       `<button data-pick-board="${b}" aria-pressed="${b===board}">${esc(BOARDS[b].short)}${pickedIn(b) && b!==board ? ` <span class="seg-n">${pickedIn(b)}</span>` : ""}</button>`).join("")}</div></div>`;
   const tiles = board ? `${boardSeg}<div class="board-group"><span class="eyebrow">${esc(BOARDS[board].name)} subjects</span><div class="tiles">${LIB_SUBJECTS.filter(s => (s.board||"IAL") === board).map(tile).join("")}</div></div>
@@ -869,7 +890,7 @@ function drawModal(){
   const customB = M.series === "custom" ? `<div class="row"><label class="f" for="mSerLabel">Name this series<input id="mSerLabel" placeholder="e.g. Jun 2021, school mock" value="${esc(M.seriesLabel)}"></label>
       <label class="f" for="mMax">Paper out of<input id="mMax" inputmode="numeric" value="${esc(M.max)}"></label></div>
       <div><span class="eyebrow">Boundaries (optional — leave blank for percentage only)</span>
-      <div class="bgrid" style="margin-top:6px;grid-template-columns:repeat(${L.length},1fr)">${L.map((g,i)=>`<label class="f" for="mb${i}">${g}<input id="mb${i}" inputmode="numeric" value="${M.bounds && M.bounds[i]!=null ? esc(M.bounds[i]) : ""}"></label>`).join("")}</div></div>` : "";
+      <div class="bgrid" style="margin-top:6px;grid-template-columns:repeat(${Math.min(L.length,6)},1fr)">${L.map((g,i)=>`<label class="f" for="mb${i}">${g}<input id="mb${i}" inputmode="numeric" value="${M.bounds && M.bounds[i]!=null ? esc(M.bounds[i]) : ""}"></label>`).join("")}</div></div>` : "";
   root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
     <div class="modal-h"><h2 id="mTitle">${M.editing?"Edit paper":"Log a paper"}</h2><button class="btn ghost sm" id="mClose" aria-label="Close">✕</button></div>
     <div class="modal-b">
@@ -929,14 +950,14 @@ function updateResult(){
   const out = document.getElementById("mOutOf"); if (out) out.textContent = "/ " + (max||"?");
   const raw = Number(M.raw);
   const b = modalBounds();
-  const bl = b ? `<div class="bounds">${gradeLetters(u).map((g,i)=>`<span class="${M.raw!==""&&gradeFor(raw,b,{...u,max})===g?"hit":""}">${g} ${b[i]}</span>`).join("")}</div>` : `<div class="bounds">No boundaries — percentage only</div>`;
+  const bl = b ? `<div class="bounds">${gradeLetters(u).map((g,i)=> b[i]==null ? "" : `<span class="${M.raw!==""&&gradeFor(raw,b,{...u,max})===g?"hit":""}">${g} ${b[i]}</span>`).join("")}</div>` : `<div class="bounds">No boundaries — percentage only</div>`;
   if (M.raw === "" || isNaN(raw) || !max){ box.innerHTML = `<div class="result"><div class="big g-none">?</div><div class="ln">Type your mark to see your grade.</div><div class="ln">${b?"Boundaries for this paper:":""}</div>${bl}</div>`; return; }
   const uu = {...u, max}; const g = gradeFor(raw,b,uu), ums = umsFor(raw,b,uu), gap = nextGradeGap(raw,b,uu);
   const isEst = !!u.law && M.series !== "custom";
   const comb = isEst ? lawCombined(u, M.series, raw) : null;
   const gapTxt = isEst ? (comb ? `With ${comb.other} from this series: <b>${comb.total}</b>/200, grade <b>${comb.grade}</b>` : "Estimated: Law is graded on Paper 1 + Paper 2 together. Log both papers from this series for the real grade.") : !gap ? "" : gap.top && gap.over===0 ? "Top grade, exactly on the boundary" : gap.top ? `Top grade, ${gap.over} mark${gap.over===1?"":"s"} to spare` : `<b>${gap.need}</b> mark${gap.need===1?"":"s"} short of ${gap.grade}`;
   box.innerHTML = `<div class="result"><div class="big ${gClass(g)}">${g||"–"}</div>
-    <div class="ln"><b>${fmtPct(raw/max*100)}</b>${ums!=null?` · <b>${ums}</b>/${u.ums} UMS`:""}</div><div class="ln">${gapTxt}</div>${bl}${u.notional && M.series!=="custom" ? `<div class="ln muted" style="font-size:12.5px">Pearson's paper boundaries are a guide: your actual A level grade comes from your total across all the papers.</div>` : ""}</div>`;
+    <div class="ln"><b>${fmtPct(raw/max*100)}</b>${ums!=null?` · <b>${ums}</b>/${u.ums} UMS`:""}</div><div class="ln">${gapTxt}</div>${bl}${u.notional && M.series!=="custom" ? `<div class="ln muted" style="font-size:12.5px">${u.board === "AQA" ? "AQA's" : "Pearson's"} paper boundaries are a guide: your actual ${GCSE_BOARDS.includes(u.board) ? "GCSE" : "A level"} grade comes from your total across all the papers.</div>` : ""}</div>`;
 }
 async function submitModal(){
   readModal();
@@ -946,8 +967,8 @@ async function submitModal(){
   if (M.series === "custom"){
     if (!Number.isFinite(max) || max <= 0){ err.textContent = "Enter what the paper is marked out of."; return; }
     const filled = (M.bounds||[]).filter(v=>v!=null);
-    if (filled.length && filled.length !== gradeLetters(u).length){ err.textContent = "Fill in every boundary, or leave them all blank."; return; }
-    if (filled.length && filled.some((v,i,a)=> i && v >= a[i-1])){ err.textContent = "Boundaries must go down from the top grade to E."; return; }
+    if (filled.length && filled.length !== gradeLetters(u).length && !Array.isArray(u.grades)){ err.textContent = "Fill in every boundary, or leave them all blank."; return; }
+    if (filled.length && filled.some((v,i,a)=> i && v >= a[i-1])){ err.textContent = `Boundaries must go down from the top grade to ${gradeLetters(u).slice(-1)[0]}.`; return; }
   }
   if (!M.date){ err.textContent = "Pick the date you sat it."; return; }
   const a = {id: M.editing || newId(), unit:M.unit, series:M.series, variant:M.series==="custom"?"":(M.variant||""), raw, date:M.date, notes:M.notes.trim(),
