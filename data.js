@@ -102,5 +102,9 @@ const LAWB = {
 "2025-06":[126,114,102,90,79,68],"2026-06":[119,108,97,86,75,65]
 };
 for (const s in B3) B[s] = Object.assign(B[s] || {}, B3[s]);
+// Units that are in the official PDFs for these series but were missed in the first transcription.
+Object.assign(B["2019-10"], {WME02:[68,61,54,47,41,35], WST02:[69,63,56,49,42,36]});
+Object.assign(B["2020-01"], {WDM11:[55,49,43,38,33]});
+Object.assign(B["2020-10"], {WFM01:[52,44,36,28,20]});
 // Per-paper Law boundaries are an estimate: half of the combined boundary, rounded up.
 for (const s in LAWB){ const half = LAWB[s].map(v => Math.ceil(v/2)); B[s] = Object.assign(B[s] || {}, {"YLA1-01": half, "YLA1-02": half}); }
