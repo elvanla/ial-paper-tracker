@@ -50,7 +50,7 @@ footer{font-size:13px;color:var(--ink-2);margin-top:40px}/* gen:css */
 .glance-card{margin-top:24px} .glance-card h2{margin-top:0}
 .glance{margin:8px 0 0;padding-left:20px} .glance li{margin:6px 0} .glance b{color:var(--ink)}
 .related{font-size:15px;margin:14px 0 0}
-.calc{margin-top:32px} .calc h2{margin-top:0}
+.calc{margin-top:20px} .calc h2{margin-top:0}
 .calc-row{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 .calc-row label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600;color:var(--ink);flex:1 1 220px;min-width:0}
 .calc-row select,.calc-row input{font:inherit;font-weight:400;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;min-width:0}
@@ -65,9 +65,39 @@ footer{font-size:13px;color:var(--ink-2);margin-top:40px}/* gen:css */
 <div class="card">
 <h1>IAL Grade Boundaries October 2019</h1>
 <p>Edexcel International A Level (IAL) raw-mark grade boundaries for the October 2019 exam series, for every unit in Mathematics, Physics, Chemistry, Biology, Economics, Business, Accounting, Psychology and Law. The <b>Full UMS</b> column is the raw mark that already gets the unit's maximum UMS, so you don't need full marks to get full UMS.</p>
-<ul class="jump"><li><a href="#summary">At a glance</a></li><li><a href="#ums-calculator">UMS calculator</a></li><li><a href="#ma">Mathematics</a></li><li><a href="#ph">Physics</a></li><li><a href="#ch">Chemistry</a></li><li><a href="#bi">Biology</a></li><li><a href="#ec">Economics</a></li><li><a href="#bs">Business</a></li><li><a href="#ac">Accounting</a></li><li><a href="#ps">Psychology</a></li><li><a href="#la">Law</a></li></ul>
+<ul class="jump"><li><a href="#ums-calculator">UMS calculator</a></li><li><a href="#summary">At a glance</a></li><li><a href="#ma">Mathematics</a></li><li><a href="#ph">Physics</a></li><li><a href="#ch">Chemistry</a></li><li><a href="#bi">Biology</a></li><li><a href="#ec">Economics</a></li><li><a href="#bs">Business</a></li><li><a href="#ac">Accounting</a></li><li><a href="#ps">Psychology</a></li><li><a href="#la">Law</a></li></ul>
 </div>
 <div class="cta"><b>Done a paper from October 2019?</b><br>Log it in the free tracker and get your grade and exact UMS for that paper, plus a list of which past papers you've done.<br><a class="btn" href="./">Track your past papers</a></div>
+<!-- gen:calc -->
+<section class="card calc" id="ums-calculator">
+<h2>October 2019 raw mark to UMS calculator</h2>
+<p>Pick an October 2019 paper and type your raw mark to see your grade, your UMS for that paper and how many more marks you need for the next grade, using the boundaries on this page.</p>
+<div class="calc-row">
+<label>Paper<select id="calcUnit"></select></label>
+<label>Raw mark<input id="calcRaw" type="number" inputmode="numeric" min="0" placeholder="e.g. 52"></label>
+</div>
+<div class="calc-out" id="calcOut" aria-live="polite">Enter a mark to see your result.</div>
+<p class="calc-note">Want this worked out for every paper you do? <a href="./">Log your papers in the tracker</a> to keep your grades, UMS and trends in one place.</p>
+</section>
+<script>
+(function(){
+var D=[{"s":"Mathematics","n":"P1 Pure Mathematics 1","c":"WMA11","m":75,"l":"AS","u":100,"b":[52,45,38,31,25]},{"s":"Mathematics","n":"P2 Pure Mathematics 2","c":"WMA12","m":75,"l":"AS","u":100,"b":[56,48,41,34,27]},{"s":"Mathematics","n":"M1 Mechanics 1","c":"WME01","m":75,"l":"AS","u":100,"b":[55,48,41,34,27]},{"s":"Mathematics","n":"S1 Statistics 1","c":"WST01","m":75,"l":"AS","u":100,"b":[54,46,39,32,25]},{"s":"Physics","n":"U1 Mechanics and Materials","c":"WPH11","m":80,"l":"AS","u":120,"b":[44,40,36,32,28]},{"s":"Physics","n":"U2 Waves and Electricity","c":"WPH12","m":80,"l":"AS","u":120,"b":[50,45,40,36,32]},{"s":"Physics","n":"U3 Practical Skills in Physics I","c":"WPH13","m":50,"l":"AS","u":60,"b":[28,25,22,20,18]},{"s":"Chemistry","n":"U1 Structure, Bonding and Introduction to Organic Chemistry","c":"WCH11","m":80,"l":"AS","u":120,"b":[64,58,52,46,40]},{"s":"Chemistry","n":"U2 Energetics, Group Chemistry, Halogenoalkanes and Alcohols","c":"WCH12","m":80,"l":"AS","u":120,"b":[60,54,49,44,39]},{"s":"Chemistry","n":"U3 Practical Skills in Chemistry I","c":"WCH13","m":50,"l":"AS","u":60,"b":[37,33,29,25,22]},{"s":"Biology","n":"U1 Molecules, Diet, Transport and Health","c":"WBI11","m":80,"l":"AS","u":120,"b":[50,46,42,39,36]},{"s":"Biology","n":"U2 Cells, Development, Biodiversity and Conservation","c":"WBI12","m":80,"l":"AS","u":120,"b":[52,48,44,41,38]},{"s":"Biology","n":"U3 Practical Skills in Biology I","c":"WBI13","m":50,"l":"AS","u":60,"b":[37,33,29,25,22]},{"s":"Economics","n":"U1 Markets in Action","c":"WEC11","m":80,"l":"AS","u":100,"b":[59,52,46,40,34]},{"s":"Economics","n":"U2 Macroeconomic Performance and Policy","c":"WEC12","m":80,"l":"AS","u":100,"b":[57,51,45,40,35]},{"s":"Business","n":"U1 Marketing and People","c":"WBS11","m":80,"l":"AS","u":100,"b":[56,51,46,41,36]},{"s":"Business","n":"U2 Managing Business Activities","c":"WBS12","m":80,"l":"AS","u":100,"b":[51,46,42,38,34]},{"s":"Accounting","n":"U1 The Accounting System and Costing","c":"WAC11","m":200,"l":"AS","u":300,"b":[124,108,92,76,60]},{"s":"Accounting","n":"U2 Corporate and Management Accounting","c":"WAC12","m":200,"l":"A2","u":300,"b":[165,152,139,127,115,103]},{"s":"Psychology","n":"U1 Social and Cognitive Psychology","c":"WPS01","m":64,"l":"AS","u":80,"b":[30,27,24,21,18]},{"s":"Psychology","n":"U2 Biological Psychology, Learning Theories and Development","c":"WPS02","m":96,"l":"AS","u":120,"b":[47,40,33,26,20]},{"s":"Psychology","n":"U3 Applications of Psychology","c":"WPS03","m":64,"l":"A2","u":80,"b":[39,35,31,27,23,19]},{"s":"Psychology","n":"U4 Clinical Psychology and Psychological Skills","c":"WPS04","m":96,"l":"A2","u":120,"b":[50,44,38,32,26,20]}];
+var sel=document.getElementById("calcUnit"),inp=document.getElementById("calcRaw"),out=document.getElementById("calcOut");
+var groups={};D.forEach(function(u,i){if(!groups[u.s]){groups[u.s]=document.createElement("optgroup");groups[u.s].label=u.s;sel.appendChild(groups[u.s]);}var o=document.createElement("option");o.value=i;o.textContent=u.n+" ("+u.c+")";groups[u.s].appendChild(o);});
+function ums(raw,u){var b=u.b,star=u.l==="A2"&&b.length>=6,fr=star?[.9,.8,.7,.6,.5,.4]:[.8,.7,.6,.5,.4],pts=[[0,0]],i;
+for(i=b.length-1;i>=0;i--)pts.push([b[i],fr[i]*u.u]);
+var iA=star?1:0,A=b[iA],B=b[iA+1],cap=u.m;if(A>B){if(!star)cap=A+2*(A-B);else if(u.m-A>2*(A-B))cap=b[0]+(b[0]-A);}
+pts.push([Math.min(u.m,cap),u.u]);var c=[];pts.forEach(function(p){if(c.length&&p[0]<=c[c.length-1][0]){c[c.length-1][1]=Math.max(c[c.length-1][1],p[1]);return;}c.push(p.slice());});
+var r=Math.max(0,Math.min(u.m,raw));for(i=1;i<c.length;i++){if(r<=c[i][0])return Math.round(c[i-1][1]+(r-c[i-1][0])*(c[i][1]-c[i-1][1])/(c[i][0]-c[i-1][0]));}return u.u;}
+function run(){var u=D[sel.value],v=inp.value;inp.max=u.m;if(v===""){out.textContent="Enter a mark out of "+u.m+".";return;}
+var raw=Number(v);if(!isFinite(raw)||raw<0||raw>u.m){out.textContent="Enter a mark between 0 and "+u.m+".";return;}
+var L=u.b.length===6?["A*","A","B","C","D","E"]:["A","B","C","D","E"],g="U",k=L.length,i;for(i=0;i<L.length;i++)if(raw>=u.b[i]){g=L[i];k=i;break;}
+var next=k===0?"That's the top grade for this paper.":(u.b[k-1]-raw)+" more mark"+(u.b[k-1]-raw===1?"":"s")+" would get you "+L[k-1]+".";
+out.innerHTML="<b>Grade "+g+"</b> · <b>"+ums(raw,u)+"</b> / "+u.u+" UMS · "+Math.round(raw/u.m*100)+"%<br>"+next;}
+sel.addEventListener("change",run);inp.addEventListener("input",run);run();
+})();
+</script>
+<!-- /gen:calc -->
 <!-- gen:summary -->
 <section class="card glance-card"><h2 id="summary">October 2019 grade boundaries at a glance</h2>
 <p>The October 2019 series has boundaries for 23 main papers across Mathematics, Physics, Chemistry, Biology, Economics, Business, Accounting and Psychology (Law is graded on both papers combined). A higher boundary usually means students found the paper more accessible, and a lower one usually means a harder paper.</p>
@@ -125,36 +155,6 @@ footer{font-size:13px;color:var(--ink-2);margin-top:40px}/* gen:css */
 <h2 id="la">Law grade boundaries October 2019</h2>
 <p>Law (YLA1) is linear: one set of boundaries for Paper 1 and Paper 2 combined, out of 200.</p>
 <div class="tw"><table><thead><tr><th>Qualification</th><th>Max</th><th>A*</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead><tbody><tr><td class="u"><b>Law (YLA1)</b><small>Paper 1 + Paper 2</small></td><td>200</td><td>108</td><td>98</td><td>88</td><td>78</td><td>68</td><td>59</td></tr></tbody></table></div>
-<!-- gen:calc -->
-<section class="card calc" id="ums-calculator">
-<h2>October 2019 raw mark to UMS calculator</h2>
-<p>Pick an October 2019 paper and type your raw mark to see your grade, your UMS for that paper and how many more marks you need for the next grade, using the boundaries on this page.</p>
-<div class="calc-row">
-<label>Paper<select id="calcUnit"></select></label>
-<label>Raw mark<input id="calcRaw" type="number" inputmode="numeric" min="0" placeholder="e.g. 52"></label>
-</div>
-<div class="calc-out" id="calcOut" aria-live="polite">Enter a mark to see your result.</div>
-<p class="calc-note">Want this worked out for every paper you do? <a href="./">Log your papers in the tracker</a> to keep your grades, UMS and trends in one place.</p>
-</section>
-<script>
-(function(){
-var D=[{"s":"Mathematics","n":"P1 Pure Mathematics 1","c":"WMA11","m":75,"l":"AS","u":100,"b":[52,45,38,31,25]},{"s":"Mathematics","n":"P2 Pure Mathematics 2","c":"WMA12","m":75,"l":"AS","u":100,"b":[56,48,41,34,27]},{"s":"Mathematics","n":"M1 Mechanics 1","c":"WME01","m":75,"l":"AS","u":100,"b":[55,48,41,34,27]},{"s":"Mathematics","n":"S1 Statistics 1","c":"WST01","m":75,"l":"AS","u":100,"b":[54,46,39,32,25]},{"s":"Physics","n":"U1 Mechanics and Materials","c":"WPH11","m":80,"l":"AS","u":120,"b":[44,40,36,32,28]},{"s":"Physics","n":"U2 Waves and Electricity","c":"WPH12","m":80,"l":"AS","u":120,"b":[50,45,40,36,32]},{"s":"Physics","n":"U3 Practical Skills in Physics I","c":"WPH13","m":50,"l":"AS","u":60,"b":[28,25,22,20,18]},{"s":"Chemistry","n":"U1 Structure, Bonding and Introduction to Organic Chemistry","c":"WCH11","m":80,"l":"AS","u":120,"b":[64,58,52,46,40]},{"s":"Chemistry","n":"U2 Energetics, Group Chemistry, Halogenoalkanes and Alcohols","c":"WCH12","m":80,"l":"AS","u":120,"b":[60,54,49,44,39]},{"s":"Chemistry","n":"U3 Practical Skills in Chemistry I","c":"WCH13","m":50,"l":"AS","u":60,"b":[37,33,29,25,22]},{"s":"Biology","n":"U1 Molecules, Diet, Transport and Health","c":"WBI11","m":80,"l":"AS","u":120,"b":[50,46,42,39,36]},{"s":"Biology","n":"U2 Cells, Development, Biodiversity and Conservation","c":"WBI12","m":80,"l":"AS","u":120,"b":[52,48,44,41,38]},{"s":"Biology","n":"U3 Practical Skills in Biology I","c":"WBI13","m":50,"l":"AS","u":60,"b":[37,33,29,25,22]},{"s":"Economics","n":"U1 Markets in Action","c":"WEC11","m":80,"l":"AS","u":100,"b":[59,52,46,40,34]},{"s":"Economics","n":"U2 Macroeconomic Performance and Policy","c":"WEC12","m":80,"l":"AS","u":100,"b":[57,51,45,40,35]},{"s":"Business","n":"U1 Marketing and People","c":"WBS11","m":80,"l":"AS","u":100,"b":[56,51,46,41,36]},{"s":"Business","n":"U2 Managing Business Activities","c":"WBS12","m":80,"l":"AS","u":100,"b":[51,46,42,38,34]},{"s":"Accounting","n":"U1 The Accounting System and Costing","c":"WAC11","m":200,"l":"AS","u":300,"b":[124,108,92,76,60]},{"s":"Accounting","n":"U2 Corporate and Management Accounting","c":"WAC12","m":200,"l":"A2","u":300,"b":[165,152,139,127,115,103]},{"s":"Psychology","n":"U1 Social and Cognitive Psychology","c":"WPS01","m":64,"l":"AS","u":80,"b":[30,27,24,21,18]},{"s":"Psychology","n":"U2 Biological Psychology, Learning Theories and Development","c":"WPS02","m":96,"l":"AS","u":120,"b":[47,40,33,26,20]},{"s":"Psychology","n":"U3 Applications of Psychology","c":"WPS03","m":64,"l":"A2","u":80,"b":[39,35,31,27,23,19]},{"s":"Psychology","n":"U4 Clinical Psychology and Psychological Skills","c":"WPS04","m":96,"l":"A2","u":120,"b":[50,44,38,32,26,20]}];
-var sel=document.getElementById("calcUnit"),inp=document.getElementById("calcRaw"),out=document.getElementById("calcOut");
-var groups={};D.forEach(function(u,i){if(!groups[u.s]){groups[u.s]=document.createElement("optgroup");groups[u.s].label=u.s;sel.appendChild(groups[u.s]);}var o=document.createElement("option");o.value=i;o.textContent=u.n+" ("+u.c+")";groups[u.s].appendChild(o);});
-function ums(raw,u){var b=u.b,star=u.l==="A2"&&b.length>=6,fr=star?[.9,.8,.7,.6,.5,.4]:[.8,.7,.6,.5,.4],pts=[[0,0]],i;
-for(i=b.length-1;i>=0;i--)pts.push([b[i],fr[i]*u.u]);
-var iA=star?1:0,A=b[iA],B=b[iA+1],cap=u.m;if(A>B){if(!star)cap=A+2*(A-B);else if(u.m-A>2*(A-B))cap=b[0]+(b[0]-A);}
-pts.push([Math.min(u.m,cap),u.u]);var c=[];pts.forEach(function(p){if(c.length&&p[0]<=c[c.length-1][0]){c[c.length-1][1]=Math.max(c[c.length-1][1],p[1]);return;}c.push(p.slice());});
-var r=Math.max(0,Math.min(u.m,raw));for(i=1;i<c.length;i++){if(r<=c[i][0])return Math.round(c[i-1][1]+(r-c[i-1][0])*(c[i][1]-c[i-1][1])/(c[i][0]-c[i-1][0]));}return u.u;}
-function run(){var u=D[sel.value],v=inp.value;inp.max=u.m;if(v===""){out.textContent="Enter a mark out of "+u.m+".";return;}
-var raw=Number(v);if(!isFinite(raw)||raw<0||raw>u.m){out.textContent="Enter a mark between 0 and "+u.m+".";return;}
-var L=u.b.length===6?["A*","A","B","C","D","E"]:["A","B","C","D","E"],g="U",k=L.length,i;for(i=0;i<L.length;i++)if(raw>=u.b[i]){g=L[i];k=i;break;}
-var next=k===0?"That's the top grade for this paper.":(u.b[k-1]-raw)+" more mark"+(u.b[k-1]-raw===1?"":"s")+" would get you "+L[k-1]+".";
-out.innerHTML="<b>Grade "+g+"</b> · <b>"+ums(raw,u)+"</b> / "+u.u+" UMS · "+Math.round(raw/u.m*100)+"%<br>"+next;}
-sel.addEventListener("change",run);inp.addEventListener("input",run);run();
-})();
-</script>
-<!-- /gen:calc -->
 <p style="margin-top:24px">All numbers are raw marks. AS units have A to E; A2 units also have A*. Source: <a href="https://qualifications.pearson.com/content/dam/pdf/Support/Grade-boundaries/International-A-level/1910-ial-grade-boundaries.pdf" rel="nofollow noopener" target="_blank">Pearson's October 2019 IAL grade boundaries (PDF)</a>. For how UMS is worked out, see the <a href="faq.html">FAQ</a>.</p><div class="nav"><span><a href="ial-grade-boundaries-june-2019.html">← June 2019</a></span><a href="ial-grade-boundaries.html">All series</a><span><a href="ial-grade-boundaries-january-2020.html">January 2020 →</a></span></div>
 <footer>Grade boundaries from Pearson Edexcel's official IAL grade boundary documents. IAL Paper Tracker is not affiliated with Pearson. · <a href="./">Tracker</a> · <a href="ial-grade-boundaries.html">All series</a> · <a href="faq.html">FAQ</a> · <a href="privacy.html">Privacy</a></footer>
 </main>
