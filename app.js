@@ -603,7 +603,19 @@ function vOverview(){
     <div class="panel-b" style="display:flex;flex-direction:column;gap:14px">${shown.map(sj => { const ns = notStarted.filter(p=>p.subj.id===sj.id); if (!ns.length) return "";
       return `<div style="display:flex;flex-direction:column;gap:6px"><span class="eyebrow">${esc(sj.name)}</span><div class="chips">${ns.map(({u})=>`<button class="chip" data-log-unit="${esc(u.code)}"><i style="background:${subjColor(sj.id)}"></i>${esc(u.short)} · ${esc(u.name)}${examOf(u.code)&&examOf(u.code).days>=0?` <b class="mono" style="font-size:11.5px">${examOf(u.code).days}d</b>`:""} <span class="muted">+ Log</span></button>`).join("")}</div></div>`; }).join("")}</div></section>` : "";
   const head = `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="font-size:20px;margin-right:auto">Your papers <span class="muted" style="font:400 13px var(--f-body)">most recently logged first</span></h2>${seg}<button class="btn sm" data-goto="units">Edit subjects</button></div>`;
+  if (!all.length && papers.length) return head + vFirstPaper(papers, shown);
   return vDaily(subs, all) + head + vCountdown(papers) + (started.length ? `<div class="subjects">${cards}</div>` : `<div class="panel empty">No papers logged yet. Pick one below to log your first mark.</div>`) + rest;
+}
+function vFirstPaper(papers, shown){
+  const picks = papers.slice(0, 8);
+  const chips = picks.map(({subj,u}) => `<button class="chip" data-log-unit="${esc(u.code)}"><i style="background:${subjColor(subj.id)}"></i>${esc(u.short)} · ${esc(u.name)} <span class="muted">+ Log</span></button>`).join("");
+  const more = papers.length > picks.length ? `<span class="muted" style="font-size:13px">Your other papers are in the Log a paper box.</span>` : "";
+  return `<section class="panel first-paper"><div class="panel-h"><h2>Log your first paper</h2></div>
+    <div class="panel-b" style="display:flex;flex-direction:column;gap:12px">
+      <p style="margin:0">Pick a past paper you've done and type your mark. You'll see your grade, your exact UMS and how many marks you were from the next grade, using the official boundaries for that paper. It takes about 30 seconds.</p>
+      ${chips ? `<div class="chips">${chips}</div>` : ""}${more}
+      <button class="btn primary" ${shown.length ? `data-log-subject="${esc(shown[0].id)}"` : ""} style="align-self:flex-start">+ Log a paper</button>
+    </div></section>`;
 }
 function sparkline(vals, color){
   const W=300,H=40,pad=3; const n=vals.length;
