@@ -108,3 +108,15 @@ Object.assign(B["2020-01"], {WDM11:[55,49,43,38,33]});
 Object.assign(B["2020-10"], {WFM01:[52,44,36,28,20]});
 // Per-paper Law boundaries are an estimate: half of the combined boundary, rounded up.
 for (const s in LAWB){ const half = LAWB[s].map(v => Math.ceil(v/2)); B[s] = Object.assign(B[s] || {}, {"YLA1-01": half, "YLA1-02": half}); }
+
+// Series whose papers and mark schemes are out but whose grade boundaries aren't yet.
+// Until Pearson publishes them, marks are graded with the same month's previous boundaries
+// and the series is labelled as an estimate. On results day: add the real boundaries to B,
+// SERIES and SRC as usual, then delete the entry here. Logged marks regrade by themselves.
+const PENDING = {"2026-10": {from: "2025-10", label: "Oct 2026 (estimate)"}};
+const PENDING_ACTIVE = new Set();
+for (const id in PENDING) if (!B[id] && B[PENDING[id].from]) {
+  B[id] = {...B[PENDING[id].from]};
+  SERIES.push([id, PENDING[id].label]);
+  PENDING_ACTIVE.add(id);
+}

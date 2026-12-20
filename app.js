@@ -844,7 +844,7 @@ function vUnits(){
     </div></section>
     <section class="panel"><div class="panel-h"><h2>Where the boundaries come from</h2></div><div class="panel-b">
       <p class="caption">Raw-mark boundaries for every Accounting, Biology, Business, Chemistry, Economics, Further Mathematics, Information Technology, Mathematics, Physics and Psychology paper are copied from Pearson's official IAL grade boundary PDFs. Law is graded on Paper 1 + Paper 2 together, so a single Law paper's grade is an estimate (half of each combined boundary); log both papers from the same series to see the real grade. "Jun 2020" papers were sat in October/November 2020, so they use Pearson's November 2020 boundaries. May/June 2021 grades were teacher-assessed, so that series has no boundaries. To log one of those papers, pick "Other series" and type the boundaries yourself.</p>
-      <ul class="src-list">${SERIES.map(([id,l])=>`<li><a href="${SRC_BASE+SRC[id]}" target="_blank" rel="noopener">${l}</a></li>`).join("")}</ul>
+      <ul class="src-list">${SERIES.filter(([id])=>SRC[id]).map(([id,l])=>`<li><a href="${SRC_BASE+SRC[id]}" target="_blank" rel="noopener">${l}</a></li>`).join("")}</ul>
       ${typeof EXTRA_SOURCES !== "undefined" ? EXTRA_SOURCES.map(g => `<p class="caption" style="margin-top:14px">${g.text}</p><ul class="src-list">${g.links.map(([l,u])=>`<li><a href="${u}" target="_blank" rel="noopener">${esc(l)}</a></li>`).join("")}</ul>`).join("") : ""}</div></section>
   </div>`;
 }
