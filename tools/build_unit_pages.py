@@ -45,7 +45,17 @@ def rows_for(code):
                 out.append({"s": s, "v": v, "u": u, "full": full_ums_mark(u)})
     return out
 
-def page_name(code): return code.lower() + "-grade-boundaries.html"
+SUBJ_SHORT = {"Mathematics": "Maths", "Further Mathematics": "Further Maths", "Information Technology": "IT"}
+META = {}   # code -> {subj, unit ("P3" / "Unit 4"), long ("Pure Mathematics 3"), label ("Maths P3")}
+for s_ in series:
+    for c, u in s_["units"].items():
+        if "/" in c: continue
+        tok, _, rest = u["n"].partition(" ")
+        unit = "Unit " + tok[1:] if re.fullmatch(r"U\d+", tok) else tok
+        subj = SUBJ_SHORT.get(u["s"], u["s"])
+        META[c] = {"subj": subj, "unit": unit, "long": rest, "label": f"{subj} {unit}"}
+def page_name(code):
+    m = META[code]; return "ial-" + re.sub(r"[^a-z0-9]+", "-", m["label"].lower()).strip("-") + "-grade-boundaries.html"
 
 def chart(code, main, gi, grade):
     """Static line chart of one grade's boundary on the main paper, oldest to newest."""
@@ -84,14 +94,16 @@ def build(code):
     lo_r = min(main, key=lambda r: r["u"]["b"][iA]); hi_r = max(main, key=lambda r: r["u"]["b"][iA])
     avg = sum(A) / len(A)
     url = SITE + page_name(code)
-    title = f"{code} Grade Boundaries – {name}, All Series {first['s']['sid'][:4]}–{last['s']['sid'][:4]}"
-    desc = (f"{code} grade boundaries for every Edexcel IAL series, {first['s']['long']} to {last['s']['long']}: "
+    M = META[code]; lab = M["label"]; isU = M["unit"].startswith("Unit")
+    aka = f" (also called Paper {M['unit'][5:]})" if isU else f" ({M['long']})"
+    title = f"IAL {lab} Grade Boundaries ({code}) – Every Series {first['s']['sid'][:4]}–{last['s']['sid'][:4]}"
+    desc = (f"Edexcel IAL {lab} ({code}) grade boundaries for every series, {first['s']['long']} to {last['s']['long']}: "
             f"raw marks for {letters[0]} to E, the full-UMS mark, a trend chart and a UMS calculator.")
     lb = last["u"]["b"]
     # --- quick answers, written as sentences
     qa = []
     top = f"<b>{lb[0]}</b> out of {mx} for an {letters[0]}" + (f", <b>{lb[1]}</b> for an A" if star else "")
-    qa.append(f"In <b>{e(last['s']['long'])}</b>, the most recent series, {code} needed {top} and <b>{lb[-1]}</b> for an E.")
+    qa.append(f"In <b>{e(last['s']['long'])}</b>, the most recent series, {e(lab)} ({code}) needed {top} and <b>{lb[-1]}</b> for an E.")
     if prev:
         d = lb[iA] - prev["u"]["b"][iA]
         mv = "stayed the same" if d == 0 else f"went {'up' if d > 0 else 'down'} by {abs(d)} mark{'s' if abs(d) != 1 else ''}"
@@ -118,7 +130,7 @@ def build(code):
          for r in sorted(rows, key=lambda r: (r["s"]["sid"], r["v"] == ""), reverse=True)]
     sibs = [c for c in UNITS if c != code and rows_for(c) and [x for x in rows_for(c) if not x["v"]][-1]["u"]["s"] == subj]
     others = [c for c in UNITS if c != code and c not in sibs]
-    link = lambda c: f'<a href="{page_name(c)}">{c} ({e([x for x in rows_for(c) if not x["v"]][-1]["u"]["n"].split(" ")[0])})</a>'
+    link = lambda c: f'<a href="{page_name(c)}">{e(META[c]["label"])} ({c})</a>'
     related = ""
     if sibs: related += f'<p class="related"><b>Other {e(subj)} units:</b> ' + " · ".join(link(c) for c in sibs) + "</p>"
     if others: related += f'<p class="related"><b>Other units:</b> ' + " · ".join(link(c) for c in others) + "</p>"
@@ -127,7 +139,7 @@ def build(code):
         {"@type": "BreadcrumbList", "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": "IAL Paper Tracker", "item": SITE},
             {"@type": "ListItem", "position": 2, "name": "IAL grade boundaries", "item": SITE + "ial-grade-boundaries.html"},
-            {"@type": "ListItem", "position": 3, "name": f"{code} {name}", "item": url}]}]}
+            {"@type": "ListItem", "position": 3, "name": f"{lab} ({code})", "item": url}]}]}
     nice = datetime.date.today().strftime("%-d %B %Y")
     page = f'''<!doctype html>
 <html lang="en">
@@ -171,25 +183,25 @@ td.u small{{font-weight:400}} td.u a{{text-decoration:none}}
 </head>
 <body>
 <main>
-<p class="crumb"><a href="./">IAL Paper Tracker</a> › <a href="ial-grade-boundaries.html">IAL grade boundaries</a> › {code}</p>
+<p class="crumb"><a href="./">IAL Paper Tracker</a> › <a href="ial-grade-boundaries.html">IAL grade boundaries</a> › {e(lab)} ({code})</p>
 <div class="card">
-<h1>{code} grade boundaries: {e(name)}</h1>
-<p>Raw-mark grade boundaries for Edexcel International A Level (IAL) {e(subj)} unit <b>{code}</b>, {e(name)}, in every exam series from {e(first['s']['long'])} to {e(last['s']['long'])}. {code} is an {u['l']} unit marked out of {mx} and worth {ums} UMS. The <b>Full UMS</b> column is the raw mark that already gets all {ums} UMS.</p>
+<h1>IAL {e(lab)} grade boundaries ({code})</h1>
+<p>Raw-mark grade boundaries for Edexcel International A Level (IAL) <b>{e(lab)}</b>{e(aka)}, {e(M["long"]) + ", " if isU else ""}paper code <b>{code}</b>, in every exam series from {e(first['s']['long'])} to {e(last['s']['long'])}. {code} is an {u['l']} unit marked out of {mx} and worth {ums} UMS. The <b>Full UMS</b> column is the raw mark that already gets all {ums} UMS.</p>
 <ul class="jump"><li><a href="#answers">Quick answers</a></li><li><a href="#all-series">Every series</a></li><li><a href="#trend">Chart</a></li><li><a href="#ums-calculator">UMS calculator</a></li></ul>
 <p class="updated">Last updated {nice}. Numbers copied from Pearson's official IAL grade boundary documents, linked on each series page.</p>
 </div>
-<section class="card glance-card"><h2 id="answers">{code} grade boundaries: quick answers</h2>
+<section class="card glance-card"><h2 id="answers">{e(lab)} grade boundaries: quick answers</h2>
 <ul class="glance">{"".join(f"<li>{q}</li>" for q in qa)}</ul></section>
-<h2 id="all-series">{code} grade boundaries in every series</h2>
+<h2 id="all-series">{e(lab)} ({code}) grade boundaries in every series</h2>
 <p>Newest first. Click a series to see every unit from that series. Variant papers are the time-zone versions of the same paper and have their own boundaries.</p>
 <div class="tw"><table><thead><tr>{head}</tr></thead><tbody>
 {chr(10).join(trs)}
 </tbody></table></div>
-<h2 id="trend">How the {code} A boundary has moved</h2>
+<h2 id="trend">How the {e(lab)} A boundary has moved</h2>
 <p>The raw mark needed for an A on the main paper in each series, oldest on the left. A higher boundary usually means students found that paper easier. Hover or tap a point for the series and mark.</p>
 {chart(code, main, iA, "A")}
 <section class="card calc" id="ums-calculator">
-<h2>{code} raw mark to UMS calculator</h2>
+<h2>{e(lab)} ({code}) raw mark to UMS calculator</h2>
 <p>Pick the series of the {code} paper you did and type your raw mark to see your grade, your UMS and how many more marks you need for the next grade.</p>
 <div class="calc-row">
 <label>Series<select id="calcUnit"></select></label>
@@ -238,7 +250,7 @@ by = {}
 for c, (n, s) in built.items(): by.setdefault(s, []).append((c, n))
 sec = '<!-- gen:units -->\n<h2 id="units">Grade boundaries by unit</h2>\n<p>One page per unit, with that unit\'s boundaries in every series since January 2019, a chart of how the A boundary has moved, and a UMS calculator.</p>\n'
 for s, lst in by.items():
-    sec += f'<p class="yr">{e(s)}</p><ul class="series">' + "".join(f'<li><a href="{page_name(c)}">{c} · {e(n)}</a></li>' for c, n in lst) + "</ul>\n"
+    sec += f'<p class="yr">{e(s)}</p><ul class="series">' + "".join(f'<li><a href="{page_name(c)}">{e(META[c]["unit"])} · {e(META[c]["long"])} ({c})</a></li>' for c, n in lst) + "</ul>\n"
 sec += "<!-- /gen:units -->\n"
 if "<!-- gen:units -->" in hub: hub = re.sub(r"<!-- gen:units -->.*?<!-- /gen:units -->\n", lambda m: sec, hub, flags=re.S)
 else:
@@ -256,7 +268,7 @@ for s in series:
 
 # ---- sitemap
 sm = open("sitemap.xml", encoding="utf8").read()
-sm = re.sub(r"  <url><loc>[^<]*-grade-boundaries\.html</loc>.*?</url>\n", lambda m: "" if re.search(r"/w[a-z]{2}\d{2}-grade-boundaries", m.group(0)) else m.group(0), sm)
+sm = re.sub(r"  <url><loc>[^<]*-grade-boundaries\.html</loc>.*?</url>\n", lambda m: "" if re.search(r"/ial-(?!grade-)[a-z0-9-]+-grade-boundaries\.html", m.group(0)) else m.group(0), sm)
 new = "".join(f"  <url><loc>{SITE}{page_name(c)}</loc><lastmod>{TODAY}</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>\n" for c in UNITS)
 sm = sm.replace("</urlset>", new + "</urlset>")
 open("sitemap.xml", "w", encoding="utf8").write(sm)
