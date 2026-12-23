@@ -58,7 +58,7 @@ const GRADES_AS = ["A","B","C","D","E"], GRADES_A2 = ["A*","A","B","C","D","E"];
 const UMS_AS = [.8,.7,.6,.5,.4], UMS_A2 = [.9,.8,.7,.6,.5,.4];
 
 /* ================= state ================= */
-const DEFAULT_PROFILE = {subjects:null, countVariants:true, customSubjects:[], customUnits:[], examDates:{}};
+const DEFAULT_PROFILE = {subjects:null, countVariants:true, customSubjects:[], customUnits:[], examDates:{}, targets:{}};
 const S = {
   attempts: [],              // [{id, ...}]
   profile: structuredClone(DEFAULT_PROFILE),
@@ -79,6 +79,7 @@ function normalizeProfile(p){
   }
   p.customSubjects = cs; p.customUnits = cu;
   if (!p.examDates || typeof p.examDates !== "object") p.examDates = {};
+  if (!p.targets || typeof p.targets !== "object") p.targets = {};
   if (p.subjects && p.subjects.some(x=>!x || !Array.isArray(x.units))) p.subjects = null;
   return p;
 }
@@ -233,6 +234,102 @@ function predictSubject(subj, att){
   const a2pct = a2Known ? a2/a2Known*100 : null;
   if (grade === "A" && a2pct != null && a2pct >= 90 && (complete || a2Known === a2Max)) grade = "A*";
   return {complete, pct, got, gotMax, total, grade, missing, a2pct, a2Max, a2Known, projected: complete ? got : Math.round(pct/100*total)};
+}
+/* ---------- Target grades ---------- */
+const TARGET_PCT = {"A*":.8, "A":.8, "B":.7, "C":.6, "D":.5, "E":.4};
+/* Targets work on UMS totals, so they only apply to subjects where every unit has a UMS scale (Edexcel IAL, not Law). */
+function targetable(subj){
+  const us = subj.units.map(unitDef).filter(Boolean);
+  return us.length > 0 && boardOfSubject(subj.id) === "IAL" && us.every(u => u.ums > 0 && !u.law);
+}
+/* Units that decide the A*: P3 and P4 in Mathematics, otherwise the A2 units. */
+function astarUnitsOf(subj, units){
+  if (subj.id === "MA"){ const p = units.filter(u => u.code === "WMA13" || u.code === "WMA14"); if (p.length) return p.map(u=>u.code); }
+  return units.filter(u => u.level === "A2").map(u => u.code);
+}
+function targetGrades(subj){
+  const units = subj.units.map(unitDef).filter(Boolean);
+  return (astarUnitsOf(subj, units).length ? ["A*"] : []).concat(["A","B","C","D","E"]);
+}
+/* Lowest raw mark that gives at least this many UMS on one paper's boundaries. */
+function rawForUMS(u, bounds, ums){
+  for (let r = 0; r <= u.max; r++) if (umsFor(r, bounds, u) >= ums) return r;
+  return null;
+}
+/* That raw mark on every past main paper of the unit: the latest one, and the lowest and highest it has been. */
+function rawRange(u, aim){
+  const out = [];
+  for (const sid of seriesFor(u.code)){               // newest first
+    const b = officialBounds(sid, u.code, ""); if (!b) continue;
+    const r = rawForUMS(u, b, aim); if (r != null) out.push({sid, r});
+  }
+  if (!out.length) return null;
+  return {latest: out[0].r, latestSeries: out[0].sid, min: Math.min(...out.map(x=>x.r)), max: Math.max(...out.map(x=>x.r)), n: out.length};
+}
+function targetPlan(subj, att, target){
+  const units = subj.units.map(unitDef).filter(Boolean);
+  const star = target === "A*", starCodes = astarUnitsOf(subj, units);
+  let total = 0, got = 0, gotMax = 0, sMax = 0, sGot = 0, sGotMax = 0;
+  const rows = units.map(u => {
+    const um = unitUMS(att.filter(a => a.unit === u.code));
+    const inStar = starCodes.includes(u.code);
+    const aim = Math.ceil((star && inStar ? .9 : TARGET_PCT[target]) * u.ums);
+    total += u.ums; if (inStar) sMax += u.ums;
+    if (um != null){ got += um; gotMax += u.ums; if (inStar){ sGot += um; sGotMax += u.ums; } }
+    return {u, um, aim, inStar, range: u.custom ? null : rawRange(u, aim)};
+  });
+  const need = Math.ceil(TARGET_PCT[target] * total), left = total - gotMax;
+  const sNeed = Math.ceil(.9 * sMax);
+  const complete = left === 0;
+  const ok = complete ? got >= need && (!star || sGot >= sNeed) : null;
+  return {rows, total, need, got, gotMax, left, complete, ok, star, starCodes, sMax, sNeed, sGot, sGotMax};
+}
+function vTargets(subs, all){
+  const list = subs.filter(targetable);
+  if (!list.length) return "";
+  const targets = S.profile.targets || {};
+  const body = list.map(subj => {
+    const opts = targetGrades(subj);
+    const t = opts.includes(targets[subj.id]) ? targets[subj.id] : "";
+    const sel = `<select class="sel" data-target="${esc(subj.id)}" aria-label="Target grade for ${esc(subj.name)}"><option value="">No target</option>${opts.map(g=>`<option value="${g}"${g===t?" selected":""}>${g}</option>`).join("")}</select>`;
+    const head = `<div class="tg-h"><span class="subj-dot" style="background:${subjColor(subj.id)}"></span><b>${esc(subj.name)}</b><span class="tg-sel"><span class="muted">Target</span>${sel}</span></div>`;
+    if (!t) return `<div class="tg">${head}</div>`;
+    const p = targetPlan(subj, all.filter(a => subj.units.includes(a.unit)), t);
+    const base = t === "A*" ? "A" : t;
+    let line;
+    if (!p.gotMax) line = `Grade ${base} needs <b class="mono">${p.need}/${p.total}</b> UMS. Log a paper to see how close you are.`;
+    else if (p.complete) line = p.got >= p.need
+      ? `Your averages give <b class="mono">${p.got}/${p.total}</b> UMS. Grade ${base} needs <b class="mono">${p.need}</b>, so you're <b class="mono">${p.got - p.need}</b> UMS clear.`
+      : `Your averages give <b class="mono">${p.got}/${p.total}</b> UMS. Grade ${base} needs <b class="mono">${p.need}</b>, so you're <b class="mono">${p.need - p.got}</b> UMS short.`;
+    else {
+      const more = p.need - p.got, nLeft = p.rows.filter(r => r.um == null).length;
+      line = `Your averages give <b class="mono">${p.got}/${p.gotMax}</b> UMS on the units you've logged. Grade ${base} needs <b class="mono">${p.need}/${p.total}</b>. `
+        + (more <= 0 ? `You already have enough, whatever happens in the other ${nLeft === 1 ? "unit" : nLeft + " units"}.`
+          : more > p.left ? `That's <b class="mono">${more}</b> more, but the ${nLeft === 1 ? "unit" : nLeft + " units"} you haven't logged ${nLeft === 1 ? "is" : "are"} only worth <b class="mono">${p.left}</b>, so your logged units need to go up too.`
+          : `That's <b class="mono">${more}</b> more from the ${nLeft === 1 ? "unit" : nLeft + " units"} you haven't logged: an average of <b class="mono">${Math.ceil(more / p.left * 100)}%</b> UMS.`);
+    }
+    let starLine = "";
+    if (p.star){
+      const names = p.rows.filter(r => r.inStar).map(r => esc(r.u.short)).join(" + ");
+      starLine = `<p class="tg-line">For the A* you also need <b class="mono">${p.sNeed}/${p.sMax}</b> UMS across ${names}. ` + (!p.sGotMax ? "None of those are logged yet."
+        : p.sGotMax < p.sMax ? `You have <b class="mono">${p.sGot}/${p.sGotMax}</b> on the ones logged so far.`
+        : p.sGot >= p.sNeed ? `You have <b class="mono">${p.sGot}</b>, so you're <b class="mono">${p.sGot - p.sNeed}</b> clear.` : `You have <b class="mono">${p.sGot}</b>, so you're <b class="mono">${p.sNeed - p.sGot}</b> short.`) + `</p>`;
+    }
+    const state = p.ok === true ? `<span class="tg-state ok">On track</span>` : p.ok === false ? `<span class="tg-state off">Not there yet</span>` : "";
+    const trs = p.rows.map(r => {
+      const d = r.um == null ? null : r.um - r.aim;
+      const raw = r.range ? `<span class="mono">${r.range.latest}/${r.u.max}</span> <span class="muted tg-more">in ${esc(SERIES_LABEL[r.range.latestSeries] || r.range.latestSeries)}${r.range.n > 1 && r.range.min !== r.range.max ? ` · ${r.range.min}–${r.range.max} on past papers` : ""}</span>` : `<span class="muted">—</span>`;
+      return `<tr><th scope="row"><span class="mono">${esc(r.u.short)}</span> <span class="muted tg-name">${esc(r.u.name)}</span></th>
+        <td class="mono">${r.aim}/${r.u.ums}</td><td>${raw}</td>
+        <td class="mono">${r.um == null ? `<span class="muted">—</span>` : r.um}</td>
+        <td>${d == null ? `<button class="btn sm ghost" data-log-unit="${esc(r.u.code)}">+ Log</button>` : d === 0 ? `<span class="tg-d">0</span>` : d > 0 ? `<span class="tg-d up">+${d}</span>` : `<span class="tg-d down">−${-d}</span>`}</td></tr>`;
+    }).join("");
+    return `<div class="tg">${head}
+      <p class="tg-line">${state}${line}</p>${starLine}
+      <div class="tg-wrap"><table class="tgt"><thead><tr><th scope="col">Unit</th><th scope="col" title="One way to reach your target: the same share of UMS on every unit">Aim UMS</th><th scope="col" title="The raw mark that gives the aim UMS on the latest paper">Raw mark</th><th scope="col" title="Average UMS of your last 3 papers">Last 3</th><th scope="col">Gap</th></tr></thead><tbody>${trs}</tbody></table></div></div>`;
+  }).join("");
+  return `<section class="panel"><div class="panel-h"><h2>Target grades</h2><span class="muted" style="font-size:13px">Pick a grade and see the marks you need on each unit.</span></div>
+    <div class="panel-b tgs">${body}<p class="caption" style="margin:0">Your grade comes from your total UMS, so a strong unit can make up for a weaker one. "Aim" spreads the target evenly. Raw marks use the main paper's official boundaries.</p></div></section>`;
 }
 function paperKey(unit, series, variant){ return unit+"|"+series+"|"+(variant||""); }
 function availablePapers(subj){
@@ -604,7 +701,7 @@ function vOverview(){
       return `<div style="display:flex;flex-direction:column;gap:6px"><span class="eyebrow">${esc(sj.name)}</span><div class="chips">${ns.map(({u})=>`<button class="chip" data-log-unit="${esc(u.code)}"><i style="background:${subjColor(sj.id)}"></i>${esc(u.short)} · ${esc(u.name)}${examOf(u.code)&&examOf(u.code).days>=0?` <b class="mono" style="font-size:11.5px">${examOf(u.code).days}d</b>`:""} <span class="muted">+ Log</span></button>`).join("")}</div></div>`; }).join("")}</div></section>` : "";
   const head = `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="font-size:20px;margin-right:auto">Your papers <span class="muted" style="font:400 13px var(--f-body)">most recently logged first</span></h2>${seg}<button class="btn sm" data-goto="units">Edit subjects</button></div>`;
   if (!all.length && papers.length) return head + vFirstPaper(papers, shown);
-  return vDaily(subs, all) + head + vCountdown(papers) + (started.length ? `<div class="subjects">${cards}</div>` : `<div class="panel empty">No papers logged yet. Pick one below to log your first mark.</div>`) + rest;
+  return vDaily(subs, all) + vTargets(shown, all) + head + vCountdown(papers) + (started.length ? `<div class="subjects">${cards}</div>` : `<div class="panel empty">No papers logged yet. Pick one below to log your first mark.</div>`) + rest;
 }
 function vFirstPaper(papers, shown){
   const picks = papers.slice(0, 8);
@@ -707,9 +804,79 @@ function vTrends(){
     </div>`;
     afterRender.trends = () => { drawPct(att, ro, subj); drawGap(withB, subj); };
   }
-  if (att.length < 2) afterRender.trends = null;
+  const bt = vBoundaryTrend(subs, subj);
+  const own = att.length < 2 ? null : afterRender.trends;
+  afterRender.trends = () => { own && own(); bt.draw && bt.draw(); };
   return `<section class="panel"><div class="panel-h"><h2>Trends</h2>${seg}</div>
-    <div class="panel-b" style="display:flex;flex-direction:column;gap:16px">${chips}${body}</div></section>`;
+    <div class="panel-b" style="display:flex;flex-direction:column;gap:16px">${chips}${body}</div></section>` + bt.html;
+}
+/* ---------- Grade boundaries over time ---------- */
+/* One paper per series for a unit: the main paper, or the lowest-numbered version where there is no main one (Cambridge). */
+function boundaryHistory(code){
+  const u = unitDef(code); if (!u) return [];
+  const L = gradeLetters(u);
+  return ALL_SERIES.map(([sid, label]) => {
+    const vs = variantsFor(sid, code); if (!vs.length) return null;
+    const v = vs.includes("") ? "" : vs.slice().sort()[0];
+    const b = officialBounds(sid, code, v); if (!b) return null;
+    const off = b.length - L.length;                      // older papers can list fewer grades
+    return {sid, label, v, marks: L.map((_, i) => i + off >= 0 ? b[i + off] : null)};
+  }).filter(Boolean);
+}
+function vBoundaryTrend(subs, subj){
+  const has = c => boundaryHistory(c).length >= 2;
+  const groups = subs.map(s => ({s, units: s.units.filter(has)})).filter(g => g.units.length);
+  if (!groups.length) return {html:"", draw:null};
+  const allCodes = groups.flatMap(g => g.units);
+  if (!S.bUnit || !allCodes.includes(S.bUnit)) S.bUnit = subj.units.find(has) || allCodes[0];
+  const u = unitDef(S.bUnit), L = gradeLetters(u), hist = boundaryHistory(S.bUnit);
+  if (!S.bGrade || !L.includes(S.bGrade)) S.bGrade = L.includes("A") ? "A" : L[0];
+  const gi = L.indexOf(S.bGrade);
+  const pts = hist.filter(h => h.marks[gi] != null);
+  const sel = `<select class="sel" data-b-unit aria-label="Paper">${groups.map(g => `<optgroup label="${esc(g.s.name)}">${g.units.map(c => { const x = unitDef(c); return `<option value="${esc(c)}"${c===S.bUnit?" selected":""}>${esc(x.short)} · ${esc(x.name)}</option>`; }).join("")}</optgroup>`).join("")}</select>`;
+  const seg = `<div class="seg" role="group" aria-label="Grade">${L.map(g => `<button data-b-grade="${g}" aria-pressed="${g===S.bGrade}">${g}</button>`).join("")}</div>`;
+  let stats = "", cap = "";
+  if (pts.length){
+    const vals = pts.map(p => p.marks[gi]);
+    const lo = pts.reduce((a,b) => b.marks[gi] < a.marks[gi] ? b : a), hi = pts.reduce((a,b) => b.marks[gi] > a.marks[gi] ? b : a), last = pts[pts.length-1];
+    const avg = vals.reduce((a,b)=>a+b,0) / vals.length;
+    stats = `<div class="stats stats4 bstats">
+      <div class="stat"><span class="eyebrow">Latest · ${esc(last.label)}</span><b>${last.marks[gi]}/${u.max}</b></div>
+      <div class="stat"><span class="eyebrow">Average</span><b>${avg.toFixed(1)}</b></div>
+      <div class="stat"><span class="eyebrow">Lowest · ${esc(lo.label)}</span><b>${lo.marks[gi]}</b></div>
+      <div class="stat"><span class="eyebrow">Highest · ${esc(hi.label)}</span><b>${hi.marks[gi]}</b></div></div>`;
+    cap = `Raw marks out of <b class="mono">${u.max}</b> needed for ${S.bGrade === "A" || S.bGrade === "A*" || S.bGrade === "E" ? "an" : "a"} <b>${S.bGrade}</b> in ${esc(u.short)} (${esc(u.code)}), series by series. A lower line means a harder paper. The grey lines are the other grades.${boardOfUnit(u.code) === "CIE" ? " Cambridge: the lowest-numbered version sat each series." : " Main paper only."}`;
+  }
+  const table = `<details class="btable"><summary>Show as a table</summary><div class="tg-wrap"><table class="tgt"><thead><tr><th scope="col">Series</th>${L.map(g=>`<th scope="col">${g}</th>`).join("")}</tr></thead><tbody>${hist.slice().reverse().map(h => `<tr><th scope="row">${esc(h.label)}${h.v ? ` <span class="muted">(${esc(variantTag(u.code, h.v))})</span>` : ""}</th>${h.marks.map(m => `<td class="mono">${m == null ? "–" : m}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+  const html = `<section class="panel"><div class="panel-h"><h2>Grade boundaries over time</h2><span class="muted" style="font-size:13px">How many marks each grade has needed, paper by paper.</span></div>
+    <div class="panel-b" style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${sel}${seg}</div>
+      ${pts.length ? `<p class="caption" style="margin:0">${cap}</p><div class="chart" id="chartBound"></div>${stats}${table}` : `<div class="empty">No ${S.bGrade} boundary has been published for this paper.</div>`}
+    </div></section>`;
+  return {html, draw: pts.length ? () => drawBoundary(u, L, hist, gi) : null};
+}
+function drawBoundary(u, L, hist, gi){
+  const el = document.getElementById("chartBound"); if (!el) return;
+  const narrow = el.clientWidth < 520;                       // phones get a smaller drawing so the labels stay readable
+  const W = narrow ? 400 : 760, H = narrow ? 270 : 300, m={l:34, r:30, t:12, b:30}, n=hist.length;
+  const all = hist.flatMap(h => h.marks.filter(v => v != null));
+  const step = u.max > 120 ? 20 : u.max > 60 ? 10 : 5;
+  const yMin = Math.max(0, Math.floor((Math.min(...all) - 2) / step) * step), yMax = Math.ceil(Math.max(u.max, ...all) / step) * step;
+  const X = i => m.l + (n === 1 ? .5 : i/(n-1)) * (W-m.l-m.r), Y = v => H-m.b - (v-yMin)/(yMax-yMin) * (H-m.t-m.b);
+  let g = "";
+  for (let v = yMin; v <= yMax; v += step) g += `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)" stroke-width="1"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+  for (const i of pickTicks(n, narrow ? 4 : 7)) g += `<text x="${X(i)}" y="${H-8}" text-anchor="${i === 0 ? "start" : i === n-1 ? "end" : "middle"}">${esc(hist[i].label)}</text>`;
+  const path = k => { let d = "", pen = false; hist.forEach((h,i) => { const v = h.marks[k]; if (v == null){ pen = false; return; } d += (pen ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1) + " "; pen = true; }); return d; };
+  const lastOf = k => { for (let i = n-1; i >= 0; i--) if (hist[i].marks[k] != null) return i; return -1; };
+  L.forEach((gr, k) => { if (k === gi) return; const d = path(k); if (!d) return;
+    g += `<path d="${d}" fill="none" stroke="var(--rule-strong)" stroke-width="1.5" stroke-linejoin="round"/>`;
+    const i = lastOf(k); g += `<text x="${X(i)+8}" y="${Y(hist[i].marks[k])+4}">${gr}</text>`; });
+  g += `<path d="${path(gi)}" fill="none" stroke="var(--s1)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  hist.forEach((h,i) => { const v = h.marks[gi]; if (v != null) g += `<circle cx="${X(i)}" cy="${Y(v)}" r="${narrow ? 3.5 : 4.5}" fill="var(--s1)" stroke="var(--surface)" stroke-width="${narrow ? 1.5 : 2}"/>`; });
+  const li = lastOf(gi); if (li >= 0) g += `<text x="${X(li)+8}" y="${Y(hist[li].marks[gi])+4}" style="fill:var(--ink);font-weight:600">${L[gi]}</text>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Raw mark needed for grade ${L[gi]} in ${esc(u.short)} in each exam series">${g}<rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent"/></svg><div class="tip" hidden></div>`;
+  attachHover(el, W, X, n, i => { const h = hist[i], v = h.marks[gi];
+    return {y: Y(v != null ? v : yMax), html: `<b>${esc(h.label)}</b><br>${L[gi]}: <b>${v != null ? v + "/" + u.max : "–"}</b><br>${L.map((gr,k) => k === gi || h.marks[k] == null ? "" : gr + " " + h.marks[k]).filter(Boolean).join(" · ")}`}; });
 }
 function rollingAvg(v, w){ return v.map((_,i)=>{ const s=v.slice(Math.max(0,i-w+1),i+1); return s.reduce((a,b)=>a+b,0)/s.length; }); }
 function unitColor(subj, code){ return SERIES_COLORS[subj.units.indexOf(code) % 6]; }
@@ -1067,7 +1234,8 @@ main.addEventListener("click", async e => {
   if (d.logPaper){ const [unit,series,variant] = d.logPaper.split("|"); return openLog({unit, series, variant}); }
   if (d.openPaper){ const [unit,series,variant] = d.openPaper.split("|"); const a = allEnriched().filter(x=>x.unit===unit&&x.series===series&&(x.variant||"")===variant).sort((x,y)=>y.pct-x.pct)[0]; if (a) return openLog(a, a.id); }
   if (d.gridSubj){ S.gridSubject = d.gridSubj; return render(); }
-  if (d.trendSubj){ S.trendSubject = d.trendSubj; return render(); }
+  if (d.trendSubj){ S.trendSubject = d.trendSubj; S.bUnit = null; return render(); }
+  if (d.bGrade){ S.bGrade = d.bGrade; return render(); }
   if (d.trendUnit){ const h = S.trendHidden[S.trendSubject] || []; S.trendHidden[S.trendSubject] = h.includes(d.trendUnit) ? h.filter(x=>x!==d.trendUnit) : h.concat(d.trendUnit); return render(); }
   if (d.hist){ S.histFilter = d.hist; return render(); }
   if (d.edit){ const a = S.attempts.find(x=>x.id===d.edit); if (a) return openLog(a, a.id); }
@@ -1131,6 +1299,8 @@ main.addEventListener("change", e => {
   if (t.dataset.examDate !== undefined && t.classList.contains("udate")){ setExamDate(t.dataset.examDate, t.value || null); return; }
   if (t.dataset.unitToggle){ const [sid, code] = t.dataset.unitToggle.split("|");
     setChosen(chosenList().map(c => c.id !== sid ? c : {...c, units: t.checked ? (c.units.includes(code) ? c.units : allUnitsOf(sid).filter(x => x===code || c.units.includes(x))) : c.units.filter(x=>x!==code)})); }
+  if (t.dataset.target){ const tg = {...(S.profile.targets||{})}; if (t.value) tg[t.dataset.target] = t.value; else delete tg[t.dataset.target]; S.profile.targets = tg; saveProfile(); return; }
+  if (t.dataset.bUnit !== undefined){ S.bUnit = t.value; return render(); }
   if (t.id === "countVariants"){ S.profile.countVariants = t.checked; saveProfile(); }
 });
 main.addEventListener("click", e => {
