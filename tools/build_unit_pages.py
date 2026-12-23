@@ -8,7 +8,7 @@ Add a unit code to UNITS to give it a page. Safe to re-run: it rewrites its own 
 """
 import re, json, glob, html, datetime, os, sys
 
-UNITS = ["WMA11", "WMA12", "WMA13", "WMA14", "WPH11", "WPH12", "WPH14", "WPH15", "WCH11", "WBI11"]
+UNITS = []   # filled below: every unit that appears on a series page
 SITE = "https://www.ialpapertracker.com/"
 TODAY = datetime.date.today().isoformat()
 MONTHS = {"january": ("01", "January", "Jan"), "june": ("06", "June", "Jun"), "october": ("10", "October", "Oct")}
@@ -34,7 +34,15 @@ for f in sorted(glob.glob("ial-grade-boundaries-*-20*.html")):
     series.append({"file": f, "sid": f"{yr}-{num}", "long": f"{long} {yr}", "short": f"{short} {yr}",
                    "units": {u["c"]: u for u in json.loads(m.group(1))}})
 series.sort(key=lambda s: s["sid"])
+for s_ in reversed(series):          # newest series first, so units keep the order students know
+    for c in s_["units"]:
+        if "/" not in c and c not in UNITS: UNITS.append(c)
 base_css = re.search(r"<style>(.*?)/\* gen:css \*/", open(series[-1]["file"], encoding="utf8").read(), re.S).group(1)
+
+SUBJ_OF = {}
+for s_ in series:
+    for c, u in s_["units"].items():
+        if "/" not in c: SUBJ_OF[c] = u["s"]
 
 def rows_for(code):
     out = []
@@ -85,7 +93,7 @@ def chart(code, main, gi, grade):
 def build(code):
     rows = rows_for(code)
     if not rows: sys.exit(f"No data for {code}")
-    main = [r for r in rows if not r["v"]]
+    main = [r for r in rows if not r["v"]] or rows
     u = main[-1]["u"]; name = u["n"]; subj = u["s"]; mx = u["m"]; ums = u["u"]
     star = len(u["b"]) >= 6; letters = ["A*", "A", "B", "C", "D", "E"] if star else ["A", "B", "C", "D", "E"]
     iA = 1 if star else 0
@@ -95,10 +103,9 @@ def build(code):
     avg = sum(A) / len(A)
     url = SITE + page_name(code)
     M = META[code]; lab = M["label"]; isU = M["unit"].startswith("Unit")
-    pm = re.fullmatch(r"Pure Mathematics (\d)", M["long"])
-    short_alt = f"Pure {pm.group(1)}" if pm else ""          # what people type: "pure 2"
-    aka = f" (also called Paper {M['unit'][5:]})" if isU else (f" ({short_alt}, {M['long']})" if pm else f" ({M['long']})")
-    tlab = f"{lab} ({short_alt})" if pm else lab
+    short_alt = "" if isU else M["long"].replace("Mathematics ", "")     # what people type: "Pure 2", "Mechanics 1"
+    aka = f" (also called Paper {M['unit'][5:]})" if isU else (f" ({short_alt}, {M['long']})" if short_alt != M["long"] else f" ({M['long']})")
+    tlab = lab if isU else f"{lab} ({short_alt})"
     title = f"IAL {tlab} Grade Boundaries ({code}) – Every Series {first['s']['sid'][:4]}–{last['s']['sid'][:4]}"
     desc = (f"Edexcel IAL {lab} ({code}) grade boundaries for every series, {first['s']['long']} to {last['s']['long']}: "
             f"raw marks for {letters[0]} to E, the full-UMS mark, a trend chart and a UMS calculator.")
@@ -142,12 +149,11 @@ def build(code):
     # --- calculator data, newest first
     D = [{"t": r["s"]["long"] + (f" · variant paper {r['v']}" if r["v"] else ""), "sid": r["s"]["sid"], "v": r["v"], "m": r["u"]["m"], "l": r["u"]["l"], "u": r["u"]["u"], "b": r["u"]["b"]}
          for r in sorted(rows, key=lambda r: (r["s"]["sid"], r["v"] == ""), reverse=True)]
-    sibs = [c for c in UNITS if c != code and rows_for(c) and [x for x in rows_for(c) if not x["v"]][-1]["u"]["s"] == subj]
-    others = [c for c in UNITS if c != code and c not in sibs]
+    sibs = [c for c in UNITS if c != code and SUBJ_OF[c] == subj]
     link = lambda c: f'<a href="{page_name(c)}">{e(META[c]["label"])} ({c})</a>'
     related = ""
     if sibs: related += f'<p class="related"><b>Other {e(subj)} units:</b> ' + " · ".join(link(c) for c in sibs) + "</p>"
-    if others: related += f'<p class="related"><b>Other units:</b> ' + " · ".join(link(c) for c in others) + "</p>"
+    related += '<p class="related"><b>Other subjects:</b> <a href="ial-grade-boundaries.html#units">grade boundaries for every unit</a></p>'
     ld = {"@context": "https://schema.org", "@graph": [
         {"@type": "WebPage", "name": title, "description": desc, "url": url, "dateModified": TODAY},
         {"@type": "BreadcrumbList", "itemListElement": [
