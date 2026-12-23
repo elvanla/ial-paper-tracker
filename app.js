@@ -64,7 +64,7 @@ const S = {
   profile: structuredClone(DEFAULT_PROFILE),
   tab: "overview",
   gridSubject: null, trendSubject: null, trendHidden: {}, histFilter: "all", histSort: {k:"date", dir:-1},
-  mode: "connecting"         // connecting | cloud | local
+  mode: "connecting"         // connecting | cloud | guest | auth | error | config
 };
 try { const t = localStorage.getItem("ialpt.tab"); if (t) S.tab = t; } catch(e){}
 
@@ -345,6 +345,94 @@ function availablePapers(subj){
 const CFG = window.TRACKER_CONFIG || {};
 let sb = null, UID = null;
 const DB = true;
+
+/* ---------- guest mode: the tracker works before you sign up; papers stay in this browser until you do ---------- */
+const GUEST_KEY = "ialpt.guest", HAD_KEY = "ialpt.hadAccount", PENDING_KEY = "ialpt.pending";
+function readGuest(){ try { const j = JSON.parse(localStorage.getItem(GUEST_KEY) || "null"); return j && Array.isArray(j.attempts) ? j : null; } catch(_){ return null; } }
+function writeGuest(){ try { localStorage.setItem(GUEST_KEY, JSON.stringify({attempts:S.attempts, profile:S.profile})); S.guestVolatile = false; } catch(_){ S.guestVolatile = true; } }
+function clearGuest(){ try { localStorage.removeItem(GUEST_KEY); } catch(_){} }
+function hadAccount(){ try { return localStorage.getItem(HAD_KEY) === "1"; } catch(_){ return false; } }
+function enterGuest(){
+  const g = readGuest();
+  UID = null; S.user = null;
+  S.attempts = g ? g.attempts.filter(a => a && a.id && a.unit) : [];
+  S.profile = normalizeProfile(g && g.profile);
+  S.profileLoaded = true; S.mode = "guest";
+  if (!chosenList().length) S.tab = "overview";   // nothing set up yet: start on the intro and subject picker
+  render(); consumePending();
+}
+function goAuth(mode){ S.authMode = mode; S.mode = "auth"; window.scrollTo(0,0); render(); }
+function mergeProfile(mine, g){
+  const p = normalizeProfile(mine);
+  const hs = new Set(p.customSubjects.map(c=>c.id)), hu = new Set(p.customUnits.map(u=>u.code));
+  p.customSubjects = p.customSubjects.concat(g.customSubjects.filter(c=>!hs.has(c.id)));
+  p.customUnits = p.customUnits.concat(g.customUnits.filter(u=>!hu.has(u.code)));
+  if (Array.isArray(g.subjects)){
+    const base = chosenList(); const have = new Set(base.map(c=>c.id));
+    p.subjects = base.map(c => { const o = g.subjects.find(x=>x.id===c.id); return o ? {...c, units:[...new Set(c.units.concat(o.units))]} : c; })
+      .concat(g.subjects.filter(x=>!have.has(x.id)));
+  }
+  p.examDates = {...g.examDates, ...p.examDates}; p.targets = {...g.targets, ...p.targets};
+  return p;
+}
+function askAdopt(n){
+  return new Promise(res => {
+    const root = document.getElementById("modalRoot");
+    root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="gTitle" style="width:min(460px,100%)">
+      <div class="modal-h"><h2 id="gTitle">Add the papers you logged?</h2></div>
+      <div class="modal-b"><p style="margin:0">You logged <b class="mono">${n}</b> paper${n===1?"":"s"} on this device before signing in. Add ${n===1?"it":"them"} to this account?</p></div>
+      <div class="modal-f"><button class="btn" id="gNo">No, discard ${n===1?"it":"them"}</button><button class="btn primary" id="gYes">Add to my account</button></div></div></div>`;
+    const done = v => { root.innerHTML = ""; res(v); };
+    document.getElementById("gNo").onclick = () => done(false); document.getElementById("gYes").onclick = () => done(true);
+  });
+}
+/* After signing in: move anything logged as a guest into the account. A brand-new account takes it
+   without asking; an account that already has data asks first (it may be a shared computer). */
+let adopting = false;
+async function adoptGuest(fresh){
+  const g = readGuest(); if (!g || adopting) return;
+  adopting = true;
+  try {
+    const list = g.attempts.filter(a => a && a.id && a.unit && !S.attempts.some(x => x.id === a.id));
+    const gp = normalizeProfile(g.profile);
+    const hasSetup = Array.isArray(gp.subjects) && gp.subjects.length > 0;
+    if (!list.length && !(fresh && hasSetup)){ clearGuest(); return; }
+    if (!fresh && !(await askAdopt(list.length))){ clearGuest(); return; }
+    const merged = fresh ? gp : mergeProfile(S.profile, gp);
+    if (list.length){
+      const now = new Date().toISOString();
+      const { error } = await sb.from("attempts").upsert(list.map(({id, ...body}) => ({user_id: UID, id, body: JSON.parse(JSON.stringify(body)), updated_at: now})));
+      if (error) throw error;
+      S.attempts = S.attempts.concat(list);
+    }
+    S.profile = merged; clearGuest(); saveProfile();
+    if (list.length) toast(`${list.length} paper${list.length===1?"":"s"} saved to your account`);
+  } catch(_){ toast("Couldn't move your papers into your account. They're still on this device: reload to try again."); }
+  finally { adopting = false; }
+}
+/* "Save this mark" on a grade-boundary page leaves the paper here; open it in the log form, ready to save. */
+function consumePending(){
+  if (S.mode !== "guest" && S.mode !== "cloud") return;
+  let p = null; try { p = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); localStorage.removeItem(PENDING_KEY); } catch(_){}
+  if (!p || typeof p.unit !== "string" || !(Date.now() - p.t < 30*60*1000)) return;
+  const u = BUILTIN_UNITS[p.unit], variant = typeof p.variant === "string" ? p.variant : "";
+  if (!u || !officialBounds(p.series, p.unit, variant)) return;
+  const raw = Number(p.raw); if (!Number.isInteger(raw) || raw < 0 || raw > u.max) return;
+  let list = chosenList();
+  if (!list.some(c => c.units.includes(p.unit))){
+    const mine = list.find(c => allUnitsOf(c.id).includes(p.unit));
+    if (mine) list = list.map(c => c !== mine ? c : {...c, units: allUnitsOf(c.id).filter(x => x === p.unit || c.units.includes(x))});
+    else {
+      const l = LIB_SUBJECTS.find(x => x.id === u.s && x.units.includes(p.unit)) || LIB_SUBJECTS.find(x => (x.board||"IAL") === boardOfUnit(p.unit) && x.units.includes(p.unit));
+      if (!l) return;
+      const def = l.def || l.units;
+      list = list.concat([{id:l.id, units: l.units.filter(x => x === p.unit || def.includes(x))}]);
+    }
+    setChosen(list);
+  }
+  S.stayOnboard = false; S.tab = "overview"; render();
+  openLog({unit:p.unit, series:p.series, variant, raw});
+}
 async function initStore(){
   const bad = !CFG.supabaseUrl || /PASTE/i.test(CFG.supabaseUrl + CFG.supabaseKey);
   if (bad || !window.supabase){ S.mode = "config"; render(); return; }
@@ -363,9 +451,15 @@ async function handleSession(session){
   if (S.authMode === "newpass") return;
   const user = session && session.user;
   if (!user){
+    const wasIn = UID != null;
+    if (!wasIn && (S.mode === "guest" || S.mode === "auth")) return;   // already showing the guest tracker or the sign-in screen
     UID = null; S.user = null; S.attempts = []; S.profile = normalizeProfile({}); S.profileLoaded = false;
-    S.mode = "auth"; render(); return;
+    const g = readGuest();
+    // Signing out, or coming back on a device that has had an account and has no guest papers: show sign-in.
+    if (wasIn || (hadAccount() && !(g && g.attempts.length))){ S.mode = "auth"; render(); return; }
+    enterGuest(); return;
   }
+  try { localStorage.setItem(HAD_KEY, "1"); } catch(_){}
   if (UID === user.id && (S.mode === "cloud" || S.mode === "connecting")) return;
   UID = user.id; S.user = user; S.mode = "connecting"; render();
   await loadAll();
@@ -383,6 +477,8 @@ async function loadAll(){
     S.attempts = rows.map(r => ({...r.body, id: r.id}));
     S.profile = normalizeProfile(prof && prof.data);
     S.profileLoaded = true; S.mode = "cloud"; render();
+    await adoptGuest(!rows.length && !prof);
+    consumePending();
   } catch (e) { S.mode = "error"; S.loadError = (e && e.message) || String(e); render(); }
 }
 document.addEventListener("visibilitychange", () => {
@@ -390,6 +486,10 @@ document.addEventListener("visibilitychange", () => {
 });
 function newId(){ return "a" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 async function saveAttempt(a){
+  if (S.mode === "guest"){
+    const i = S.attempts.findIndex(x => x.id === a.id); if (i >= 0) S.attempts[i] = a; else S.attempts.push(a);
+    writeGuest(); render(); return;
+  }
   const {id, ...body} = a;
   const { error } = await sb.from("attempts").upsert({user_id: UID, id, body: JSON.parse(JSON.stringify(body)), updated_at: new Date().toISOString()});
   if (error) throw error;
@@ -397,6 +497,7 @@ async function saveAttempt(a){
   render();
 }
 async function deleteAttempt(id){
+  if (S.mode === "guest"){ S.attempts = S.attempts.filter(a => a.id !== id); writeGuest(); render(); return; }
   const { error } = await sb.from("attempts").delete().eq("id", id);
   if (error) throw error;
   S.attempts = S.attempts.filter(a => a.id !== id); render();
@@ -404,6 +505,7 @@ async function deleteAttempt(id){
 let profileWriting = Promise.resolve();
 function saveProfile(){
   render();
+  if (S.mode === "guest"){ writeGuest(); return; }
   const body = JSON.parse(JSON.stringify(S.profile));
   profileWriting = profileWriting.then(async () => {
     const { error } = await sb.from("profiles").upsert({user_id: UID, data: body, updated_at: new Date().toISOString()});
@@ -448,11 +550,15 @@ function vAuth(){
       <button class="btn primary" type="submit">Sign in</button>
       <p class="caption" style="margin:0">By continuing with Google you agree to the <a href="privacy.html" target="_blank">privacy notice</a>.</p>
       <div class="auth-links"><button type="button" class="linkbtn" data-auth="signup">Create an account</button><button type="button" class="linkbtn" data-auth="reset">Forgot your password?</button></div>`;
-  return `<div class="auth">${intro}<form class="panel auth-card" id="authForm" novalidate>${card}<div class="err" id="aErr" role="alert"></div><div class="ok" id="aOk" role="status"></div></form></div>`;
+  const g = readGuest(), gn = g ? g.attempts.length : 0;
+  const keep = gn && (m === "signup" || m === "signin") ? `<p class="caption auth-keep">The <b class="mono">${gn}</b> paper${gn===1?"":"s"} you've logged on this device will be ${m === "signup" ? "saved to your new account" : "waiting for you to add to your account"}.</p>` : "";
+  const back = m === "newpass" ? "" : `<button type="button" class="linkbtn auth-back" id="authBack">${gn ? "← Back to my papers" : "Try it first, no account needed"}</button>`;
+  return `<div class="auth">${intro}<form class="panel auth-card" id="authForm" novalidate>${card}${keep}<div class="err" id="aErr" role="alert"></div><div class="ok" id="aOk" role="status"></div>${back}</form></div>`;
 }
 function bindAuth(){
   const f = document.getElementById("authForm"); if (!f) return;
   f.querySelectorAll("[data-auth]").forEach(b => b.onclick = () => { S.authMode = b.dataset.auth; render(); });
+  const bk = document.getElementById("authBack"); if (bk) bk.onclick = () => { S.authMode = "signin"; enterGuest(); window.scrollTo(0,0); };
   const gb = document.getElementById("googleBtn");
   if (gb) gb.onclick = async () => {
     const err = document.getElementById("aErr"); err.textContent = ""; gb.disabled = true;
@@ -501,9 +607,10 @@ function bindAuth(){
   };
 }
 function updateChrome(){
-  const inApp = S.mode === "cloud" || S.mode === "connecting";
+  const inApp = S.mode === "cloud" || S.mode === "connecting" || S.mode === "guest";
   document.getElementById("tabs").hidden = !inApp;
-  document.getElementById("logBtn").hidden = S.mode !== "cloud";
+  document.getElementById("logBtn").hidden = S.mode !== "cloud" && S.mode !== "guest";
+  document.getElementById("signInBtn").hidden = S.mode !== "guest";
   const w = document.getElementById("acctWrap"); w.hidden = !S.user;
   if (S.user){
     const em = S.user.email || "";
@@ -537,6 +644,33 @@ document.getElementById("deleteAcctBtn").onclick = () => {
 };
 
 
+/* ---------- feedback (account menu and footer) ---------- */
+const FEEDBACK_EMAIL = "support@ialpapertracker.com";
+function openFeedback(){
+  closeAcctMenu();
+  const root = document.getElementById("modalRoot");
+  root.innerHTML = `<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fTitle" style="width:min(480px,100%)">
+    <div class="modal-h"><h2 id="fTitle">Send feedback</h2><button class="btn ghost sm" id="fClose" aria-label="Close">✕</button></div>
+    <div class="modal-b"><label class="f" for="fMsg">What's missing, broken or annoying?<textarea id="fMsg" rows="5" maxlength="2000" placeholder="e.g. I'd like a timer, or the grade for WMA13 Jan 2024 looks wrong"></textarea></label>
+      <p class="caption" style="margin:0">Goes straight to the person who built the site. ${S.user ? "Sent with your account, so you may get a reply by email." : "Sent without your name. Add your email in the message if you'd like a reply."}</p>
+      <div class="err" id="fErr" role="alert"></div></div>
+    <div class="modal-f"><button class="btn" id="fCancel">Cancel</button><button class="btn primary" id="fSend">Send</button></div></div></div>`;
+  const q = id => document.getElementById(id); const close = () => root.innerHTML = "";
+  q("fClose").onclick = q("fCancel").onclick = close; q("fMsg").focus();
+  q("fSend").onclick = async () => {
+    const msg = q("fMsg").value.trim();
+    if (msg.length < 3){ q("fErr").textContent = "Type your feedback first."; return; }
+    q("fSend").disabled = true; q("fErr").textContent = "";
+    let sent = false;
+    try { if (sb){ const { error } = await sb.from("feedback").insert({message: msg.slice(0,2000), page: String(S.tab).slice(0,40), user_id: UID}); sent = !error; } } catch(_){}
+    if (sent){ close(); toast("Thanks. Feedback sent"); return; }
+    q("fSend").disabled = false;
+    q("fErr").innerHTML = `Couldn't send it from here. <a href="mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent("IAL Paper Tracker feedback")}&body=${encodeURIComponent(msg)}">Email it instead</a>.`;
+  };
+}
+document.getElementById("feedbackBtn").onclick = openFeedback;
+document.getElementById("feedbackFoot").onclick = e => { e.preventDefault(); openFeedback(); };
+
 /* ---------- theme ---------- */
 function effectiveTheme(){ const t = document.documentElement.dataset.theme; return t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
 function paintThemeBtn(){ const b = document.getElementById("themeBtn"); if (!b) return; const dark = effectiveTheme()==="dark";
@@ -556,10 +690,21 @@ function render(){
   if (S.mode === "auth"){ main.innerHTML = vAuth(); bindAuth(); return; }
   if (S.mode === "error"){ main.innerHTML = `<div class="panel empty">Couldn't load your papers: ${esc(S.loadError)}. <button class="btn sm" id="retryLoad">Try again</button></div>`; document.getElementById("retryLoad").onclick = () => { S.mode = "connecting"; render(); loadAll(); }; return; }
   if (!views[S.tab]) S.tab = "overview";
-  main.innerHTML = views[S.tab]();
+  main.innerHTML = (S.mode === "guest" ? vGuestTop() : "") + views[S.tab]();
   afterRender[S.tab] && afterRender[S.tab]();
 }
 const afterRender = {};
+function vGuestTop(){
+  if (!visibleSubjects().length && S.tab === "overview") return `<section class="panel guest-hero"><span class="eyebrow">Edexcel International A Level</span>
+    <h2>The free IAL past paper tracker.</h2>
+    <p>Log a past-paper mark and get your grade and UMS straight away, worked out from Pearson's official grade boundaries for that exact paper and series. Also covers Cambridge International and Edexcel UK A Levels.</p>
+    <p class="guest-try"><b>Try it now, no account needed.</b> Pick your board and subjects below, then log a paper. <button class="linkbtn" data-auth-go="signin">Already have an account? Sign in</button></p></section>`;
+  const n = S.attempts.length;
+  const msg = S.guestVolatile ? `<b>This browser isn't saving your papers.</b> They'll be lost when you close this page.`
+    : n ? `<b>${n} paper${n===1?"":"s"} saved on this device only.</b> Create a free account to keep ${n===1?"it":"them"} and see ${n===1?"it":"them"} on your phone and laptop.`
+    : `<b>You're trying it without an account.</b> Papers you log stay on this device until you create one.`;
+  return `<div class="notice guest-bar"><span>${msg}</span><button class="btn sm primary" data-auth-go="signup">Create a free account</button></div>`;
+}
 
 /* ---------- Overview ---------- */
 function daysUntil(d){
@@ -1133,7 +1278,7 @@ async function submitModal(){
     created: (M.editing && S.attempts.find(x=>x.id===M.editing)?.created) || Date.now()};
   if (M.series === "custom"){ a.seriesLabel = M.seriesLabel.trim() || "Other"; a.max = max; const b = modalBounds(); if (b) a.bounds = b; }
   const btn = document.getElementById("mSave"); btn.disabled = true; btn.textContent = "Saving…";
-  try { await saveAttempt(a); const was = !!M.editing; closeModal(); toast(was ? "Changes saved" : `Saved ${u.short} · ${a.series==="custom"?a.seriesLabel:SERIES_LABEL[a.series]}`); }
+  try { await saveAttempt(a); const was = !!M.editing; closeModal(); toast(was ? "Changes saved" : `Saved ${u.short} · ${a.series==="custom"?a.seriesLabel:SERIES_LABEL[a.series]}${S.mode === "guest" ? " on this device" : ""}`); }
   catch(e){ btn.disabled = false; btn.textContent = "Save paper"; err.textContent = e && e.code === "quota_exceeded" ? "Storage is full. Delete some old papers and try again." : "Couldn't save — check your connection and try again."; }
 }
 function closeModal(){ M = null; drawModal(); }
@@ -1223,11 +1368,13 @@ document.getElementById("tabs").addEventListener("click", e => {
   try { localStorage.setItem("ialpt.tab", S.tab); } catch(_){}
   render();
 });
-document.getElementById("logBtn").onclick = () => { if (S.mode === "cloud") openLog(); };
+document.getElementById("logBtn").onclick = () => { if (S.mode === "cloud" || S.mode === "guest") openLog(); };
+document.getElementById("signInBtn").onclick = () => goAuth("signin");
 main.addEventListener("click", async e => {
   if (e.target.classList && e.target.classList.contains("udate")) { e.preventDefault(); try { e.target.showPicker(); } catch(_){} return; }
   const el = e.target.closest("button"); if (!el) return;
   const d = el.dataset;
+  if (d.authGo) return goAuth(d.authGo);
   if (d.logSubject) return openLog({subject:d.logSubject});
   if (d.logUnit) return openLog({unit:d.logUnit});
   if (d.ov){ S.ovFilter = d.ov; return render(); }
