@@ -95,8 +95,11 @@ def build(code):
     avg = sum(A) / len(A)
     url = SITE + page_name(code)
     M = META[code]; lab = M["label"]; isU = M["unit"].startswith("Unit")
-    aka = f" (also called Paper {M['unit'][5:]})" if isU else f" ({M['long']})"
-    title = f"IAL {lab} Grade Boundaries ({code}) – Every Series {first['s']['sid'][:4]}–{last['s']['sid'][:4]}"
+    pm = re.fullmatch(r"Pure Mathematics (\d)", M["long"])
+    short_alt = f"Pure {pm.group(1)}" if pm else ""          # what people type: "pure 2"
+    aka = f" (also called Paper {M['unit'][5:]})" if isU else (f" ({short_alt}, {M['long']})" if pm else f" ({M['long']})")
+    tlab = f"{lab} ({short_alt})" if pm else lab
+    title = f"IAL {tlab} Grade Boundaries ({code}) – Every Series {first['s']['sid'][:4]}–{last['s']['sid'][:4]}"
     desc = (f"Edexcel IAL {lab} ({code}) grade boundaries for every series, {first['s']['long']} to {last['s']['long']}: "
             f"raw marks for {letters[0]} to E, the full-UMS mark, a trend chart and a UMS calculator.")
     lb = last["u"]["b"]
@@ -125,6 +128,17 @@ def build(code):
         tag = f"<small>variant paper {e(r['v'])}</small>" if r["v"] else ""
         trs.append(f'<tr><td class="u"><b><a href="{r["s"]["file"]}">{e(r["s"]["long"])}</a></b>{tag}</td><td>{r["u"]["m"]}</td>'
                    + "".join(f"<td>{c}</td>" for c in cells) + f'<td class="full">{r["full"]}</td></tr>')
+    def words(b):
+        L = letters if len(b) == len(letters) else letters[len(letters) - len(b):]
+        parts = [f"{v} for {'an' if g[0] in 'AE' else 'a'} {g}" for g, v in zip(L, b)]
+        return ", ".join(parts[:-1]) + " and " + parts[-1]
+    bys = []
+    for r in sorted(main, key=lambda r: r["s"]["sid"], reverse=True):
+        sid = r["s"]["long"].lower().replace(" ", "-")
+        line = f'In <b>{e(r["s"]["long"])}</b>, IAL {e(lab)} ({code}) needed {words(r["u"]["b"])}, out of {r["u"]["m"]}. Full UMS needed {r["full"]}.'
+        for v in [x for x in rows if x["v"] and x["s"] is r["s"]]:
+            line += f' The variant paper {e(v["v"])} needed {words(v["u"]["b"])}.'
+        bys.append(f'<li id="{sid}">{line}</li>')
     # --- calculator data, newest first
     D = [{"t": r["s"]["long"] + (f" · variant paper {r['v']}" if r["v"] else ""), "sid": r["s"]["sid"], "v": r["v"], "m": r["u"]["m"], "l": r["u"]["l"], "u": r["u"]["u"], "b": r["u"]["b"]}
          for r in sorted(rows, key=lambda r: (r["s"]["sid"], r["v"] == ""), reverse=True)]
@@ -178,16 +192,17 @@ td.u small{{font-weight:400}} td.u a{{text-decoration:none}}
 .chartw .grid{{stroke:var(--rule);stroke-width:1}} .chartw .ax{{fill:var(--ink-2);font:12px "IBM Plex Sans",system-ui,sans-serif}}
 .chartw .line{{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}} .chartw .dot{{fill:var(--accent);stroke:var(--surface);stroke-width:2}}
 .chartw .lab{{fill:var(--ink);font:600 13px "IBM Plex Sans",system-ui,sans-serif}}
-.updated{{font-size:13px;margin:10px 0 0}}</style>
+.updated{{font-size:13px;margin:10px 0 0}}
+.bys li{{scroll-margin-top:12px;font-size:15px}}</style>
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
 </head>
 <body>
 <main>
 <p class="crumb"><a href="./">IAL Paper Tracker</a> › <a href="ial-grade-boundaries.html">IAL grade boundaries</a> › {e(lab)} ({code})</p>
 <div class="card">
-<h1>IAL {e(lab)} grade boundaries ({code})</h1>
+<h1>IAL {e(tlab)} grade boundaries ({code})</h1>
 <p>Raw-mark grade boundaries for Edexcel International A Level (IAL) <b>{e(lab)}</b>{e(aka)}, {e(M["long"]) + ", " if isU else ""}paper code <b>{code}</b>, in every exam series from {e(first['s']['long'])} to {e(last['s']['long'])}. {code} is an {u['l']} unit marked out of {mx} and worth {ums} UMS. The <b>Full UMS</b> column is the raw mark that already gets all {ums} UMS.</p>
-<ul class="jump"><li><a href="#answers">Quick answers</a></li><li><a href="#all-series">Every series</a></li><li><a href="#trend">Chart</a></li><li><a href="#ums-calculator">UMS calculator</a></li></ul>
+<ul class="jump"><li><a href="#answers">Quick answers</a></li><li><a href="#all-series">Every series</a></li><li><a href="#by-series">Series by series</a></li><li><a href="#trend">Chart</a></li><li><a href="#ums-calculator">UMS calculator</a></li></ul>
 <p class="updated">Last updated {nice}. Numbers copied from Pearson's official IAL grade boundary documents, linked on each series page.</p>
 </div>
 <section class="card glance-card"><h2 id="answers">{e(lab)} grade boundaries: quick answers</h2>
@@ -197,6 +212,9 @@ td.u small{{font-weight:400}} td.u a{{text-decoration:none}}
 <div class="tw"><table><thead><tr>{head}</tr></thead><tbody>
 {chr(10).join(trs)}
 </tbody></table></div>
+<h2 id="by-series">{e(tlab)} grade boundaries, series by series</h2>
+<p>The same numbers in words, newest first, so you can find one exam series quickly.</p>
+<ul class="glance bys">{"".join(bys)}</ul>
 <h2 id="trend">How the {e(lab)} A boundary has moved</h2>
 <p>The raw mark needed for an A on the main paper in each series, oldest on the left. A higher boundary usually means students found that paper easier. Hover or tap a point for the series and mark.</p>
 {chart(code, main, iA, "A")}
