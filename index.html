@@ -34,9 +34,11 @@
     <div class="acct" id="acctWrap" hidden><button class="btn ghost acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false"><span class="avatar" id="acctInitial">?</span><span class="acct-email" id="acctEmail"></span></button>
       <div class="acct-menu" id="acctMenu" hidden role="menu"><div class="acct-who" id="acctWho"></div>
         <button class="menu-item" id="signOutBtn" role="menuitem">Sign out</button>
+        <button class="menu-item" id="feedbackBtn" role="menuitem">Send feedback</button>
         <a class="menu-item" href="faq.html" role="menuitem">FAQ</a>
         <a class="menu-item" href="privacy.html" role="menuitem">Privacy</a>
         <button class="menu-item danger" id="deleteAcctBtn" role="menuitem">Delete my account</button></div></div>
+    <button class="btn ghost" id="signInBtn" hidden>Sign in</button>
     <button class="btn primary" id="logBtn" hidden>+ Log a paper</button>
   </div>
   <nav class="tabs" role="tablist" id="tabs" hidden>
@@ -57,7 +59,7 @@
 <p>Loading… If nothing happens, make sure JavaScript is turned on.</p></section></main>
 <div id="modalRoot"></div>
 
-<footer class="foot"><span>Grade boundaries: official Pearson Edexcel and Cambridge International grade boundary documents. Not affiliated with Pearson or Cambridge.</span> <a href="ial-grade-boundaries.html">Grade boundaries</a> <a href="faq.html">FAQ</a> <a href="privacy.html">Privacy</a></footer>
+<footer class="foot"><span>Grade boundaries: official Pearson Edexcel and Cambridge International grade boundary documents. Not affiliated with Pearson or Cambridge.</span> <a href="ial-grade-boundaries.html">Grade boundaries</a> <a href="faq.html">FAQ</a> <a href="privacy.html">Privacy</a> <a href="#" id="feedbackFoot">Feedback</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="data.js"></script>

@@ -347,3 +347,16 @@ body{margin:0}
 .bstats{margin-top:0;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
 .btable summary{cursor:pointer;font-size:13px;color:var(--ink-2);padding:4px 0}
 @media (max-width:640px){ .tg-name,.tg-more{display:none} .tgt th,.tgt td{padding:7px 6px} .stats4.bstats{grid-template-columns:repeat(2,1fr)} }
+
+/* guest mode (try before signing up) and feedback */
+.guest-hero{padding:22px 24px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px}
+.guest-hero h2{font-size:30px;line-height:1.1}
+.guest-hero p{margin:0;color:var(--ink-2);max-width:68ch}
+.guest-hero .guest-try{color:var(--ink)}
+.guest-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;border-left-color:var(--accent)}
+.guest-bar b{color:var(--ink)}
+.guest-bar .btn{flex:none}
+.auth-keep{margin:0}
+.auth-back{align-self:flex-start;font-size:14px}
+#signInBtn{font-size:14px}
+@media (max-width:640px){ .guest-hero{padding:18px 16px} .guest-hero h2{font-size:24px} #signInBtn{padding-inline:10px} }
