@@ -235,6 +235,29 @@ function predictSubject(subj, att){
   if (grade === "A" && a2pct != null && a2pct >= 90 && (complete || a2Known === a2Max)) grade = "A*";
   return {complete, pct, got, gotMax, total, grade, missing, a2pct, a2Max, a2Known, projected: complete ? got : Math.round(pct/100*total)};
 }
+/* ---------- How you compare ---------- */
+/* Asks the database how many other students logged this exact paper and how many of them scored lower (each student's best mark).
+   The database only answers when at least 10 other students have logged it, and never says who they are.
+   If the database function isn't installed, nothing is shown. */
+const CMP = new Map(); let cmpTimer = null;
+function compareFor(a){
+  if (!sb || !a || a.series === "custom" || a.u.custom || a.raw == null) return null;
+  const key = paperKey(a.unit, a.series, a.variant) + "|" + a.raw;
+  if (CMP.has(key)) return CMP.get(key);
+  CMP.set(key, null);
+  sb.rpc("paper_compare", {p_unit: a.unit, p_series: a.series, p_variant: a.variant || "", p_raw: a.raw}).then(({data, error}) => {
+    const row = !error && Array.isArray(data) ? data[0] : null;
+    if (!row || !(row.n >= 10)) return;
+    CMP.set(key, {n: row.n, pct: Math.round(row.below / row.n * 100)});
+    clearTimeout(cmpTimer); cmpTimer = setTimeout(() => { if (S.mode === "cloud" && S.tab === "overview") render(); }, 60);
+  }).catch(() => {});
+  return null;
+}
+function compareLine(a){
+  const c = compareFor(a); if (!c) return "";
+  return `<br><span class="cmp" title="Compared with each student's best mark on this paper. Shown once 10 other students have logged it.">Higher than <b class="mono">${c.pct}%</b> of the <b class="mono">${c.n}</b> other students who logged this paper</span>`;
+}
+
 /* ---------- Target grades ---------- */
 const TARGET_PCT = {"A*":.8, "A":.8, "B":.7, "C":.6, "D":.5, "E":.4};
 /* Targets work on UMS totals, so they only apply to subjects where every unit has a UMS scale (Edexcel IAL, not Law). */
@@ -682,7 +705,7 @@ function vOverview(){
       <div class="pred">
         <div class="pred-grade ${gClass(last.grade)}">${last.grade||"–"}</div>
         <div class="pred-line">Latest: <strong class="mono">${last.raw}/${last.u.max} · ${fmtPct(last.pct)}</strong></div>
-        <div class="pred-line">${esc(last.seriesLabel)}${last.variant?` (${variantTag(last.unit,last.variant)})`:""} · logged ${relTime(last.created)}<br><span class="muted">${gapTxt}</span></div>
+        <div class="pred-line">${esc(last.seriesLabel)}${last.variant?` (${variantTag(last.unit,last.variant)})`:""} · logged ${relTime(last.created)}<br><span class="muted">${gapTxt}</span>${compareLine(last)}</div>
       </div>
       <div class="stats stats4">
         <div class="stat"><span class="eyebrow">Tries</span><b>${att.length}</b></div>

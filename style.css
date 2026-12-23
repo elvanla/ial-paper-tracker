@@ -347,3 +347,4 @@ body{margin:0}
 .bstats{margin-top:0;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
 .btable summary{cursor:pointer;font-size:13px;color:var(--ink-2);padding:4px 0}
 @media (max-width:640px){ .tg-name,.tg-more{display:none} .tgt th,.tgt td{padding:7px 6px} .stats4.bstats{grid-template-columns:repeat(2,1fr)} }
+.cmp{color:var(--ink-2)} .cmp b{color:var(--ink)}
